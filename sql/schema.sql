@@ -143,20 +143,20 @@ create table if not exists app.test_runs (
 -- The data ends on 2011-12-09. Basira replays the last year: "today" maps to the same day in the
 -- year 2010-12-10 .. 2011-12-09, so daily workflows always have a real day of business to read.
 create or replace function app.business_date(d date default current_date) returns date
-language sql immutable as $$
+language sql immutable as $q$
   select make_date(
     case when (extract(month from d) = 12 and extract(day from d) >= 10) then 2010 else 2011 end,
     extract(month from d)::int,
     least(extract(day from d)::int, case when extract(month from d) = 2 then 28 else 31 end))
-$$;
+$q$;
 
 -- ---------------------------------------------------------------- read-only analyst
 -- The AI's SQL runs inside guard.run_readonly() as basira_reader, a role that can only SELECT from
 -- core and analytics, with a 5-second time limit and a 500-row cap. Writes, DDL and the app schema
 -- fail at the database even if a query slipped past the checks in n8n.
-do $$ begin
+do $q$ begin
   if not exists (select 1 from pg_roles where rolname = 'basira_reader') then create role basira_reader nologin; end if;
-end $$;
+end $q$;
 grant basira_reader to current_user;
 create schema if not exists guard;
 grant usage, create on schema guard to basira_reader;
