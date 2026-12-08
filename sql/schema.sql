@@ -164,11 +164,11 @@ grant usage on schema core, analytics to basira_reader;
 grant select on all tables in schema core, analytics to basira_reader;
 alter default privileges in schema core, analytics grant select on tables to basira_reader;
 
-create or replace function guard.run_readonly(q text) returns jsonb
+create or replace function guard.run_readonly(q text) returns json
 language plpgsql security definer
 set statement_timeout = '5s' set search_path = core, analytics
 as $fn$
-declare result jsonb; bare text; plan jsonb; cost numeric;
+declare result json; bare text; plan jsonb; cost numeric;
 begin
   bare := regexp_replace(q, '''[^'']*''', '''''', 'g');          -- ignore words inside string literals
   if bare ~ ';' then raise exception 'blocked: one statement only'; end if;
@@ -180,7 +180,7 @@ begin
   execute 'explain (format json) select * from (' || q || ') s limit 500' into plan;
   cost := (plan->0->'Plan'->>'Total Cost')::numeric;
   if cost > 2000000 then raise exception 'blocked: query too expensive (estimated cost %)', round(cost); end if;
-  execute format('select coalesce(jsonb_agg(t), ''[]''::jsonb) from (select * from (%s) s limit 500) t', q) into result;
+  execute format('select coalesce(json_agg(t), ''[]''::json) from (select * from (%s) s limit 500) t', q) into result;
   return result;
 end $fn$;
 alter function guard.run_readonly(text) owner to basira_reader;

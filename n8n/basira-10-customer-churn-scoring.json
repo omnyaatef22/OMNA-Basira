@@ -16,7 +16,7 @@
      ]
     }
    },
-   "id": "830bade4-e298-4c44-a666-d42f077d7fac",
+   "id": "dddbadaf-5c82-435e-914e-05d7a38b8dbe",
    "name": "Every Monday 07:10",
    "type": "n8n-nodes-base.scheduleTrigger",
    "typeVersion": 1.3,
@@ -35,7 +35,7 @@
      ]
     }
    },
-   "id": "59574393-01af-4578-8dc4-797b1fc871d2",
+   "id": "adb32aa8-e6f8-4f95-a4d9-ce46d0678a28",
    "name": "Score Now (other workflows)",
    "type": "n8n-nodes-base.executeWorkflowTrigger",
    "typeVersion": 1.1,
@@ -50,7 +50,7 @@
     "query": "with d as (select app.business_date() as today),\nc as (select l.customer_id, max(l.invoice_date) last_buy, min(l.invoice_date) first_buy,\n        count(distinct l.invoice) filter (where l.invoice_date > d.today - 365) freq,\n        count(distinct l.invoice) all_orders,\n        coalesce(sum(l.line_amount) filter (where l.invoice_date > d.today - 365), 0) monetary\n      from core.invoice_lines l, d where l.customer_id is not null and l.line_type = 'product' and l.invoice_type = 'sale' and l.invoice_date <= d.today\n        and l.invoice_date > d.today - 730 group by 1),\ns as (select c.*, d.today - c.last_buy as recency, case when all_orders > 1 then (c.last_buy - c.first_buy)::numeric / (all_orders - 1) end as gap from c, d),\nsc as (select s.*, round((1 - exp(-recency / greatest(coalesce(gap, 90) * 1.5, 21)))::numeric, 3) as score from s),\nq as (select percentile_cont(0.75) within group (order by monetary) p75 from sc where monetary > 0),\nseg as (select sc.*, case when sc.first_buy > (select today from d) - 60 then 'new'\n      when sc.recency > 365 or sc.score >= 0.85 then 'lost'\n      when sc.score >= 0.55 then 'at_risk'\n      when sc.monetary >= q.p75 and sc.score < 0.35 then 'champion' else 'loyal' end as segment from sc, q),\nins as (insert into analytics.churn_scores (customer_id, scored_at, recency_days, frequency, monetary, avg_gap_days, score, segment, reason)\n  select customer_id, (select today from d), recency, freq, monetary, round(gap, 1), score, segment,\n    format('Last order %s days ago; usually orders every %s days; %s orders worth £%s in the last year', recency, coalesce(round(gap)::text, 'n/a'), freq, round(monetary))\n  from seg on conflict (customer_id, scored_at) do update set score = excluded.score, segment = excluded.segment, reason = excluded.reason, recency_days = excluded.recency_days,\n    frequency = excluded.frequency, monetary = excluded.monetary, avg_gap_days = excluded.avg_gap_days returning segment, monetary, score, customer_id, recency_days, reason)\nselect (select today from d)::text as scored_at,\n  (select json_object_agg(segment, n) from (select segment, count(*) n from ins group by 1) x) as segments,\n  (select round(sum(monetary)) from ins where segment = 'at_risk') as value_at_risk,\n  (select json_agg(t) from (select customer_id, round(monetary) monetary, score, recency_days, reason from ins where segment = 'at_risk' order by monetary desc limit 10) t) as top_at_risk",
     "options": {}
    },
-   "id": "286eea92-44f6-4e85-a347-515efeb63483",
+   "id": "3f9ab4ba-af82-4002-8f4e-0f28a5f351c4",
    "name": "Score Customers",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -75,7 +75,7 @@
     "query": "=insert into analytics.model_runs (model, metric, value, detail) values ('churn', 'value_at_risk', {{ Number($json.value_at_risk) || 0 }}, '{{ JSON.stringify($json.segments || {}).replace(/'/g, '') }}'::jsonb)",
     "options": {}
    },
-   "id": "b2c55940-27b1-4928-a6b4-a44b786068b2",
+   "id": "2329b6da-e2c1-4e09-b851-3baec5ddffe1",
    "name": "Log Churn Run",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -100,7 +100,7 @@
     "query": "select key, value from app.settings",
     "options": {}
    },
-   "id": "18ba05a2-0ab8-4569-97e5-c81d664af962",
+   "id": "721e9e9b-7821-492c-9fff-7e23d82a21da",
    "name": "Settings",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -124,7 +124,7 @@
    "parameters": {
     "jsCode": "const S = Object.fromEntries($('Settings').all().map(i => [i.json.key, i.json.value]));\nconst num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };\nconst gbp = v => '£' + Math.round(num(v)).toLocaleString('en-GB');\nconst esc = s => String(s ?? '').replace(/[&<>\"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\nconst mail = (title, body) => `<div style=\"font-family:Segoe UI,Arial,sans-serif;max-width:640px;margin:auto;color:#1d2433\">\n<div style=\"background:#0f2a2e;color:#f4efe3;padding:18px 22px;border-radius:10px 10px 0 0\"><div style=\"font-size:12px;letter-spacing:2px;color:#e7b65b\">BASIRA · بصيرة</div>\n<div style=\"font-size:20px;font-weight:600;margin-top:4px\">${esc(title)}</div></div>\n<div style=\"border:1px solid #e4dfd2;border-top:0;padding:18px 22px;border-radius:0 0 10px 10px;line-height:1.55\">${body}</div>\n<div style=\"font-size:11px;color:#8a8f98;margin-top:10px;text-align:center\">Basira replays the UCI Online Retail II dataset (CC BY 4.0, Chen 2012) on a business clock. OMNA Automation Studio portfolio project.</div></div>`;\nconst table = (cols, rows) => `<table style=\"border-collapse:collapse;width:100%;font-size:13px\"><tr>${cols.map(c => `<th style=\"text-align:left;border-bottom:2px solid #0f2a2e;padding:5px\">${esc(c)}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(v => `<td style=\"border-bottom:1px solid #eee;padding:5px\">${esc(v)}</td>`).join('')}</tr>`).join('')}</table>`;\n\nconst C = $('Score Customers').first().json, seg = C.segments || {};\nconst html = mail(`Customer health · ${C.scored_at}`, `<p>${Object.entries(seg).map(([k, v]) => `<b>${esc(k.replace('_', ' '))}</b>: ${v}`).join(' · ')}</p>`\n  + `<p>Customers at risk spent <b>${gbp(C.value_at_risk)}</b> in the last year.</p>`\n  + table(['Customer', 'Spent (12 mo)', 'Risk', 'Why'], (C.top_at_risk || []).map(r => [r.customer_id, gbp(r.monetary), Math.round(r.score * 100) + '%', r.reason])));\nreturn [{ json: { email: S.owner_email, chat: S.telegram_chat_id, subject: `Basira · ${seg.at_risk || 0} customers at risk (${gbp(C.value_at_risk)})`, html,\n  tg: `<b>Basira churn</b>\\n${seg.at_risk || 0} customers at risk, worth ${gbp(C.value_at_risk)} a year.` } }];"
    },
-   "id": "bdc6b8bc-e7de-4df5-8f8b-f21da6c96ad6",
+   "id": "1e66ea05-b1ac-4276-99d9-74ea2e933561",
    "name": "Churn Message",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -144,7 +144,7 @@
      },
      "conditions": [
       {
-       "id": "0ce08dcc-478e-40f8-8be6-dcac140b39df",
+       "id": "5ff466c3-3b6c-4ae4-ba6b-3cc8ec1762f7",
        "leftValue": "={{ $('Every Monday 07:10').isExecuted }}",
        "rightValue": "",
        "operator": {
@@ -158,7 +158,7 @@
     },
     "options": {}
    },
-   "id": "b008c3b6-2e13-4654-81e6-ce8e2d3d08e6",
+   "id": "86ca5a4d-a29e-4c1c-8ce4-1794200623db",
    "name": "Weekly Run?",
    "type": "n8n-nodes-base.if",
    "typeVersion": 2.3,
@@ -177,7 +177,7 @@
      "appendAttribution": false
     }
    },
-   "id": "0b442b89-cfb6-4212-b057-98fa5ab254fc",
+   "id": "77f0cf12-7dd4-41fe-aa14-300c7d52dc8e",
    "name": "Churn Email",
    "type": "n8n-nodes-base.gmail",
    "typeVersion": 2.1,
@@ -204,7 +204,7 @@
      },
      "conditions": [
       {
-       "id": "996d658e-d090-43a2-acdf-28c8a268bc71",
+       "id": "412ac34d-2fe4-4d1b-99d1-4d920c295031",
        "leftValue": "={{ !!$('Churn Out').first().json.chat && !!$('Churn Out').first().json.tg }}",
        "rightValue": "",
        "operator": {
@@ -218,7 +218,7 @@
     },
     "options": {}
    },
-   "id": "f089e2de-0842-4ac3-a318-c7954fb6ee21",
+   "id": "98978a4e-0e05-4f6a-b623-1f543d9674cb",
    "name": "Churn Telegram Set?",
    "type": "n8n-nodes-base.if",
    "typeVersion": 2.3,
@@ -236,7 +236,7 @@
      "parse_mode": "HTML"
     }
    },
-   "id": "d7d5d4e9-cf68-4995-9af0-f3b92f082c9c",
+   "id": "e53c6a9f-a00c-48bc-b7d4-1fc1d7fe4954",
    "name": "Churn Telegram",
    "type": "n8n-nodes-base.telegram",
    "typeVersion": 1.2,
@@ -255,7 +255,7 @@
    "parameters": {
     "jsCode": "return [$('Churn Message').first()];"
    },
-   "id": "b9c2940b-ac2a-4e26-8ea1-d11cd499f8b7",
+   "id": "f11b1071-6aa4-48d8-b100-69c89b4be2b3",
    "name": "Churn Out",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -268,7 +268,7 @@
    "parameters": {
     "jsCode": "return [{ json: $('Score Customers').first().json }];"
    },
-   "id": "adb7da59-ad56-4560-9aca-8c4f8cf1532a",
+   "id": "842143e4-4679-4e2e-b957-1e5679bdbb55",
    "name": "Return Scores",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,

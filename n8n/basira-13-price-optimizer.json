@@ -16,7 +16,7 @@
      ]
     }
    },
-   "id": "606f2894-a753-4f6f-b0b6-ad9e1588cb20",
+   "id": "dd8b02cf-4f95-4c37-86e0-75e57e598a37",
    "name": "Every Sunday 08:30",
    "type": "n8n-nodes-base.scheduleTrigger",
    "typeVersion": 1.3,
@@ -31,7 +31,7 @@
     "query": "with d as (select app.business_date() as today),\ntop as (select l.stock_code from core.invoice_lines l, d where l.line_type = 'product' and l.invoice_type = 'sale' and l.invoice_date > d.today - 365 and l.invoice_date <= d.today\n  group by 1 order by sum(l.line_amount) desc limit 60),\nwk as (select l.stock_code, date_trunc('week', l.invoice_date) w, sum(l.quantity) qty, sum(l.line_amount) / nullif(sum(l.quantity), 0) price\n  from core.invoice_lines l join top using (stock_code), d where l.line_type = 'product' and l.invoice_type = 'sale' and l.invoice_date > d.today - 365 and l.invoice_date <= d.today\n    and l.quantity between 1 and 500 group by 1, 2)\nselect wk.stock_code, p.description, p.list_price, json_agg(json_build_array(round(wk.price, 3), wk.qty) order by wk.w) as weeks,\n  round(sum(wk.qty * wk.price) / 52) as weekly_revenue\nfrom wk join core.products p using (stock_code) group by 1, 2, 3",
     "options": {}
    },
-   "id": "79cf3435-c547-4e21-a814-1479a0672257",
+   "id": "ca73893b-762d-41b9-8eb4-a2f918262e12",
    "name": "Weekly Prices",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -54,7 +54,7 @@
    "parameters": {
     "jsCode": "// Price elasticity per product: slope of log(quantity) on log(price) across weeks.\nconst elasticity = weeks => { const pts = weeks.filter(([p, q]) => p > 0 && q > 0).map(([p, q]) => [Math.log(p), Math.log(q)]);\n  const n = pts.length; if (n < 12) return null;\n  const mx = pts.reduce((s, p) => s + p[0], 0) / n, my = pts.reduce((s, p) => s + p[1], 0) / n;\n  let sxy = 0, sxx = 0, syy = 0; for (const [x, y] of pts) { sxy += (x - mx) * (y - my); sxx += (x - mx) ** 2; syy += (y - my) ** 2; }\n  if (sxx < 1e-4) return null; const b = sxy / sxx; return { e: b, r2: syy ? (sxy * sxy) / (sxx * syy) : 0, n, spread: Math.sqrt(sxx / n) }; };\nconst num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };\nconst gbp = v => '£' + Math.round(num(v)).toLocaleString('en-GB');\nconst lit = v => v === null || v === undefined ? 'null' : '$T$' + String(v).replace(/\\$/g, '＄') + '$T$';\nconst jlit = v => lit(JSON.stringify(v ?? null)) + '::jsonb';\n\n// Wholesale buyers get volume prices, which makes demand look more price-sensitive than it is,\n// so elasticities are clamped and every change is capped and sent for approval.\nconst items = $input.all().map(i => i.json).filter(p => p.stock_code);\nconst cap = 0.10, recs = [], est = [];\nfor (const p of items) { const r = elasticity(p.weeks || []); if (!r) continue;\n  let e = r.e, why;\n  if (r.r2 >= 0.2 && r.n >= 20) { est.push(e); why = `Weekly sales move ${Math.abs(e).toFixed(1)}% for each 1% price change (R² ${r.r2.toFixed(2)}, ${r.n} weeks)`; }\n  else if (r.r2 < 0.1 && r.n >= 26 && r.spread >= 0.05) { e = -0.3; why = `Sales barely react to price changes (R² ${r.r2.toFixed(2)}, ${r.n} weeks)`; }\n  else continue;\n  const ec = Math.max(-2.5, Math.min(-0.3, e));\n  const change = ec < -1.2 ? -0.05 : ec > -0.8 ? (ec > -0.5 ? cap : 0.05) : 0;\n  if (!change) continue;\n  const gain = num(p.weekly_revenue) * 13 * (Math.pow(1 + change, 1 + ec) - 1);\n  if (gain > 50) recs.push({ stock_code: p.stock_code, item: p.description, list_price: num(p.list_price), new_price: Math.round(num(p.list_price) * (1 + change) * 100) / 100,\n    change_pct: change * 100, elasticity: Math.round(ec * 100) / 100, quarterly_gain: Math.round(gain), why }); }\nrecs.sort((a, b) => b.quarterly_gain - a.quarterly_gain);\nconst top = recs.slice(0, 8), med = est.length ? est.sort((a, b) => a - b)[est.length >> 1] : null;\nconst total = top.reduce((a, r) => a + r.quarterly_gain, 0);\nlet sql = `insert into analytics.model_runs (model, metric, value, detail) values ('pricing', 'median_elasticity', ${med === null ? 'null' : Math.round(med * 1000) / 1000}, ${jlit({ products: items.length, estimates: est.length })})`;\nif (top.length) sql = `with m as (${sql} returning 1)\ninsert into app.decisions (kind, title, payload, token, expires_at) select 'price_change', ${lit(`Change ${top.length} list prices (about ${gbp(total)} more per quarter)`)}, ${jlit({ items: top, quarterly_gain: total })},\n  md5(random()::text || clock_timestamp()::text), now() + interval '72 hours' from (select count(*) from m) c returning decision_id, token`;\nreturn [{ json: { recs: top, total, median: med, sql, has: top.length > 0 } }];"
    },
-   "id": "cef31d71-6ed1-4b53-ab1f-7d1c3a9c01f6",
+   "id": "f756f194-40c9-4d6f-901b-235da5cfca3a",
    "name": "Recommend Prices",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -69,7 +69,7 @@
     "query": "={{ $json.sql }}",
     "options": {}
    },
-   "id": "7c41fcaf-899b-46fa-be8a-d821a68bc068",
+   "id": "ffed81dd-b368-4e7f-9a4f-73e34c63d2a5",
    "name": "Save Proposal",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -99,7 +99,7 @@
      },
      "conditions": [
       {
-       "id": "9bdeb031-bedd-4e01-a296-ed956e418f2d",
+       "id": "3a217f5c-c907-499e-95ec-b6b6c46868c8",
        "leftValue": "={{ $('Recommend Prices').first().json.has }}",
        "rightValue": "",
        "operator": {
@@ -113,7 +113,7 @@
     },
     "options": {}
    },
-   "id": "695fbb1c-d661-42d2-a49f-76cac8bf0cb2",
+   "id": "13e1caf9-049c-4485-8174-3d6310db4e07",
    "name": "Any Proposal?",
    "type": "n8n-nodes-base.if",
    "typeVersion": 2.3,
@@ -128,7 +128,7 @@
     "query": "select key, value from app.settings",
     "options": {}
    },
-   "id": "0ffc1710-8a03-4a8a-ab6e-902e1cd87691",
+   "id": "babedf15-d1fd-4e21-8894-bb3d0544f190",
    "name": "Settings",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -152,7 +152,7 @@
    "parameters": {
     "jsCode": "const S = Object.fromEntries($('Settings').all().map(i => [i.json.key, i.json.value]));\nconst num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };\nconst gbp = v => '£' + Math.round(num(v)).toLocaleString('en-GB');\nconst esc = s => String(s ?? '').replace(/[&<>\"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\nconst mail = (title, body) => `<div style=\"font-family:Segoe UI,Arial,sans-serif;max-width:640px;margin:auto;color:#1d2433\">\n<div style=\"background:#0f2a2e;color:#f4efe3;padding:18px 22px;border-radius:10px 10px 0 0\"><div style=\"font-size:12px;letter-spacing:2px;color:#e7b65b\">BASIRA · بصيرة</div>\n<div style=\"font-size:20px;font-weight:600;margin-top:4px\">${esc(title)}</div></div>\n<div style=\"border:1px solid #e4dfd2;border-top:0;padding:18px 22px;border-radius:0 0 10px 10px;line-height:1.55\">${body}</div>\n<div style=\"font-size:11px;color:#8a8f98;margin-top:10px;text-align:center\">Basira replays the UCI Online Retail II dataset (CC BY 4.0, Chen 2012) on a business clock. OMNA Automation Studio portfolio project.</div></div>`;\nconst table = (cols, rows) => `<table style=\"border-collapse:collapse;width:100%;font-size:13px\"><tr>${cols.map(c => `<th style=\"text-align:left;border-bottom:2px solid #0f2a2e;padding:5px\">${esc(c)}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(v => `<td style=\"border-bottom:1px solid #eee;padding:5px\">${esc(v)}</td>`).join('')}</tr>`).join('')}</table>`;\n\nconst x = $('Recommend Prices').first().json, d = $('Save Proposal').first().json, link = `${S.webhook_base}/basira-decision?token=${d.token}`;\nconst html = mail('Price changes waiting for approval', `<p>Basira estimated how weekly sales react to price for the 60 best sellers. These ${x.recs.length} changes could add about <b>${gbp(x.total)}</b> per quarter.</p>`\n  + table(['Product', 'Now', 'Proposed', 'Change', 'Gain / quarter'], x.recs.map(r => [r.item, '£' + r.list_price.toFixed(2), '£' + r.new_price.toFixed(2), (r.change_pct > 0 ? '+' : '') + r.change_pct + '%', gbp(r.quarterly_gain)]))\n  + `<p style=\"color:#8a8f98\">Wholesale volume pricing makes demand look more sensitive than it is, so changes are capped at 10%.</p><p><a href=\"${link}\" style=\"background:#0f2a2e;color:#f4efe3;padding:10px 16px;border-radius:6px;text-decoration:none\">Review and decide</a></p>`);\nreturn [{ json: { email: S.owner_email, chat: S.telegram_chat_id, subject: `Basira · approve ${x.recs.length} price changes?`, html, tg: `<b>Basira pricing</b>\\n${x.recs.length} price changes, about ${gbp(x.total)} more per quarter.\\nDecide: ${link}` } }];"
    },
-   "id": "1fd8411b-5908-4fe8-80ec-2e7e121c9da9",
+   "id": "070aa645-1087-4ac0-9b42-08599890bb97",
    "name": "Pricing Message",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -171,7 +171,7 @@
      "appendAttribution": false
     }
    },
-   "id": "8f112816-e9bb-4575-b7b7-5116d7571902",
+   "id": "f5493312-cabf-456b-a7b4-b86aeb7fb919",
    "name": "Pricing Email",
    "type": "n8n-nodes-base.gmail",
    "typeVersion": 2.1,
@@ -198,7 +198,7 @@
      },
      "conditions": [
       {
-       "id": "843d38ab-2742-4d94-9f9b-f82906a65bd5",
+       "id": "53df0572-4491-425a-ac70-5187c75df0db",
        "leftValue": "={{ !!$('Pricing Message').first().json.chat && !!$('Pricing Message').first().json.tg }}",
        "rightValue": "",
        "operator": {
@@ -212,7 +212,7 @@
     },
     "options": {}
    },
-   "id": "98d013cb-c907-42d4-ba85-16d75bfff407",
+   "id": "888a0a46-77fa-4249-8c71-c0921b0b4a42",
    "name": "Pricing Telegram Set?",
    "type": "n8n-nodes-base.if",
    "typeVersion": 2.3,
@@ -230,7 +230,7 @@
      "parse_mode": "HTML"
     }
    },
-   "id": "87975dd1-2000-4aa9-a64e-83ecb7b76398",
+   "id": "180f6e5c-9cdc-4c34-a4e5-6fa61f944bd4",
    "name": "Pricing Telegram",
    "type": "n8n-nodes-base.telegram",
    "typeVersion": 1.2,
