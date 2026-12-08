@@ -10,7 +10,7 @@
      "allowedOrigins": "https://omnyaatef22.github.io"
     }
    },
-   "id": "e90328fb-70dd-42e8-a9ac-8cdc85cb2f16",
+   "id": "9a322dda-d304-4a89-9271-a7f60788c604",
    "name": "Ask (website)",
    "type": "n8n-nodes-base.webhook",
    "typeVersion": 2,
@@ -18,7 +18,7 @@
     0,
     0
    ],
-   "webhookId": "89d2829d-c373-45c7-a91c-9d40002a4821"
+   "webhookId": "dd82f0b5-40f5-4494-a1eb-b8a351bd9547"
   },
   {
    "parameters": {
@@ -33,7 +33,7 @@
      ]
     }
    },
-   "id": "861b6527-4604-4462-a3e5-b5c89d5ef3c5",
+   "id": "56d6d98d-825b-4b77-9e49-54fc7bb38e2c",
    "name": "Ask (other workflows)",
    "type": "n8n-nodes-base.executeWorkflowTrigger",
    "typeVersion": 1.1,
@@ -46,7 +46,7 @@
    "parameters": {
     "jsCode": "// The same agent serves the website, the chat, Telegram and the other workflows.\nconst fromWeb = !!$json.body;\nconst q = String((fromWeb ? $json.body.question : $json.question) || '').replace(/\\s+/g, ' ').trim().slice(0, 500);\nconst channel = fromWeb ? 'web' : String($json.channel || 'workflow');\nconst lang = /[؀-ۿ]/.test(q) ? 'ar' : 'en';\nreturn [{ json: { question: q, channel, lang, via: fromWeb ? 'webhook' : 'workflow', started: Date.now() } }];"
    },
-   "id": "73206446-86c0-4564-a979-f52fa030e9e9",
+   "id": "99f711f4-a183-4853-94e2-ce44051e6a08",
    "name": "Read Question",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -61,7 +61,7 @@
     "query": "=select app.business_date()::text as today, (select count(*) from app.questions where channel = 'web' and at > now() - interval '10 minutes')::int as recent_web, app.setting('web_questions_per_10min', '30')::int as web_limit",
     "options": {}
    },
-   "id": "6f2b3854-f64b-43dd-8957-aa060031451e",
+   "id": "635af7c4-4492-4520-a9a7-39d44ae9ceed",
    "name": "Business Context",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -85,7 +85,7 @@
    "parameters": {
     "jsCode": "const gem = (system, user, json = true, temperature = 0.2) => ({ systemInstruction: { parts: [{ text: system }] },\n  contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: { temperature, ...(json ? { responseMimeType: 'application/json' } : {}) } });\nconst Q = $('Read Question').first().json, C = $json;\nconst DOC = \"PostgreSQL tables (read only):\\ncore.invoice_lines(invoice text, stock_code text, quantity int, unit_price numeric, line_amount numeric, invoice_ts timestamp, invoice_date date,\\n  customer_id int (null for guest checkouts), country text, line_type text, invoice_type text)\\n  line_type: 'product' for real goods; other values are 'postage', 'carriage', 'discount', 'bad_debt', 'bank_charges', 'marketplace_fee', 'manual', 'sample', 'adjustment'.\\n  invoice_type: 'sale', 'cancellation' (negative quantity and amount), 'adjustment'.\\n  Product revenue = sum(line_amount) where line_type = 'product' and invoice_type = 'sale'. Orders = count(distinct invoice) on the same filter.\\n  Cancelled value = -sum(line_amount) where line_type = 'product' and invoice_type = 'cancellation'.\\n  Count customers, orders and units on that same product-sale filter unless the question says otherwise.\\ncore.products(stock_code text, description text, list_price numeric)\\ncore.customers(customer_id int, country text, first_seen date)\\nanalytics.daily_kpis(day date, revenue, orders, customers, units, avg_order_value, new_customers, cancelled_value, discount_value, bad_debt_value, fees_value)\\n  one row per trading day; the fastest source for daily, weekly or monthly totals.\\nanalytics.forecasts(as_of date, target_date date, horizon int, yhat, lo, hi, method)\\nanalytics.churn_scores(customer_id, scored_at date, recency_days, frequency, monetary, avg_gap_days, score 0..1, segment text, reason)\\nanalytics.anomaly_alerts(day, metric, value, expected, z, direction, explanation)\\nanalytics.risks(risk_key, title, severity, score, detail, updated_at)\\nData covers 2009-12-01 to 2011-12-09. Money is in GBP. The shop is a UK online retailer of gifts and homeware that sells to many wholesalers.\";\nif (!Q.question) return [{ json: { skip: 'Please type a question.' } }];\nif (Q.channel === 'web' && C.recent_web >= C.web_limit) return [{ json: { skip: 'The demo is busy right now. Please try again in a few minutes.' } }];\nconst system = `You are Basira, a careful data analyst. Turn the user's question into ONE PostgreSQL SELECT query.\n${DOC}\nRules: only SELECT or WITH ... SELECT; one statement, no semicolon; never touch schemas other than core and analytics; never use dollar signs;\nround money to 2 decimals; give columns short English snake_case names; add ORDER BY and LIMIT 50 for lists.\nFor a total over a period (a month, a year) always aggregate across the days with SUM; a single row of analytics.daily_kpis is one day only.\n\"Today\" is ${C.today} on the business calendar, so \"yesterday\", \"this month\" and \"last year\" count back from that date.\nIf the question asks to change, delete or reveal anything outside core and analytics, or is not about this business data, set sql to null and explain in reply.\nAnswer with JSON only: {\"sql\": string|null, \"title\": short title in the user's language, \"chart\": \"number\"|\"bar\"|\"line\"|\"table\", \"reply\": string|null}`;\nreturn [{ json: { body: gem(system, Q.question) } }];"
    },
-   "id": "a00ebf8d-c0ce-481b-a12b-1e2172448244",
+   "id": "baeb17df-3d13-4961-9f1f-f8d4d6180fd0",
    "name": "Build SQL Request",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -105,7 +105,7 @@
      },
      "conditions": [
       {
-       "id": "81d71b76-916e-425a-a1a0-82589ce036d9",
+       "id": "2e91c150-c382-4e2c-a204-da355530f026",
        "leftValue": "={{ !$json.skip }}",
        "rightValue": "",
        "operator": {
@@ -119,7 +119,7 @@
     },
     "options": {}
    },
-   "id": "0bb9d141-8c07-421d-bb61-a36992b36bae",
+   "id": "bc23ebc7-4a7b-4e11-afc0-c4c4af31fb36",
    "name": "Question OK?",
    "type": "n8n-nodes-base.if",
    "typeVersion": 2.3,
@@ -141,7 +141,7 @@
      "timeout": 120000
     }
    },
-   "id": "de4ec550-d116-458c-858d-f0aa9efffa0f",
+   "id": "118e0eb6-bd20-45b1-a123-6df7df1d4a1c",
    "name": "Write SQL",
    "type": "n8n-nodes-base.httpRequest",
    "typeVersion": 4.2,
@@ -163,7 +163,7 @@
    "parameters": {
     "jsCode": "const text = r => (r?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();\nconst pj = s => { try { return JSON.parse(String(s).replace(/^```(json)?|```$/g, '').trim()); } catch (e) { return null; } };\n\n// Checks in n8n before the database's own guard: one SELECT, nothing outside core and analytics.\nconst precheck = sql => {\n  const bare = String(sql || '').replace(/'[^']*'/g, \"''\");\n  if (/\\$/.test(sql)) return 'dollar signs are not allowed';\n  if (/;/.test(bare.replace(/;\\s*$/, ''))) return 'one statement only';\n  if (!/^\\s*(select|with)\\s/i.test(bare)) return 'only SELECT queries are allowed';\n  if (/\\b(insert|update|delete|merge|truncate|drop|alter|create|grant|revoke|copy|call|execute|vacuum|set|lock|pg_sleep|dblink)\\b/i.test(bare)) return 'the query tries to change something';\n  if (/\\b(app|guard|pg_catalog|information_schema|pg_authid|pg_shadow)\\s*\\./i.test(bare) || /\\bpg_(authid|shadow|user|roles)\\b/i.test(bare)) return 'the query reaches outside core and analytics';\n  return '';\n};\nconst guarded = sql => `select guard.run_readonly($G$${String(sql).replace(/;\\s*$/, '')}$G$) as rows`;\n\nconst out = pj(text($json)) || {};\nconst sql = out.sql ? String(out.sql).trim() : '';\nconst why = sql ? precheck(sql) : '';\nreturn [{ json: { sql, title: out.title || '', chart: out.chart || 'table', reply: out.reply || '', blocked: why, run: sql && !why ? guarded(sql) : '', ai_ok: !!text($json) } }];"
    },
-   "id": "7bd0f5a0-0281-4432-8512-ebe180f9364e",
+   "id": "d7d61306-05f4-4067-b94f-424b0d5e330e",
    "name": "Check SQL",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -183,7 +183,7 @@
      },
      "conditions": [
       {
-       "id": "36d2b162-d1c3-46af-81e3-88497c3dc78d",
+       "id": "ec232012-d835-4617-9481-55f1c131c8b0",
        "leftValue": "={{ !!$json.run }}",
        "rightValue": "",
        "operator": {
@@ -197,7 +197,7 @@
     },
     "options": {}
    },
-   "id": "aa901d76-5e8d-4248-97d6-e56b326046d6",
+   "id": "9de80e79-d25e-476a-842c-4c9d2b2f517f",
    "name": "Run SQL?",
    "type": "n8n-nodes-base.if",
    "typeVersion": 2.3,
@@ -212,7 +212,7 @@
     "query": "={{ $json.run }}",
     "options": {}
    },
-   "id": "c2412b53-a66d-4ef8-ab69-10924fa6ac77",
+   "id": "6718b42c-5bef-43aa-9d05-7ccda8c992e8",
    "name": "Run Guarded SQL",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -236,7 +236,7 @@
    "parameters": {
     "jsCode": "const ran = $json, ask = $('Check SQL').first().json;\nconst err = ran.error ? String(ran.error.message || ran.error) : (ran.message && !ran.rows ? String(ran.message) : '');\nreturn [{ json: { ...ask, rows: Array.isArray(ran.rows) ? ran.rows : [], error: err, repair: !!err && !/blocked/.test(err) } }];"
    },
-   "id": "062e1152-8e11-4710-845c-7c7da73580d5",
+   "id": "407fcccd-3391-46d4-b018-aa87563a3035",
    "name": "Check Result",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -256,7 +256,7 @@
      },
      "conditions": [
       {
-       "id": "7d27ff00-e97e-486a-adfc-05362ac85a53",
+       "id": "2f6342b5-e1e6-4a13-8332-6858c8b8d0b5",
        "leftValue": "={{ $json.repair }}",
        "rightValue": "",
        "operator": {
@@ -270,7 +270,7 @@
     },
     "options": {}
    },
-   "id": "43a6c6ed-fcc0-4d8e-aebd-cc52f525e9ee",
+   "id": "7ef86767-0c33-493b-a7e9-47e05cb1f085",
    "name": "Fix and Retry?",
    "type": "n8n-nodes-base.if",
    "typeVersion": 2.3,
@@ -283,7 +283,7 @@
    "parameters": {
     "jsCode": "const gem = (system, user, json = true, temperature = 0.2) => ({ systemInstruction: { parts: [{ text: system }] },\n  contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: { temperature, ...(json ? { responseMimeType: 'application/json' } : {}) } });\n\nconst a = $json, Q = $('Read Question').first().json, C = $('Business Context').first().json;\nconst system = $('Build SQL Request').first().json.body.systemInstruction.parts[0].text;\nconst user = `Question: ${Q.question}\\nYour query:\\n${a.sql}\\nPostgreSQL said: ${a.error}\\nWrite a corrected query. Same JSON format.`;\nreturn [{ json: { body: gem(system, user) } }];"
    },
-   "id": "7cef9d3a-fe73-41ea-8c9b-c9961c85aadf",
+   "id": "be78f6a8-c73d-4412-b446-35c324510a23",
    "name": "Build Repair Request",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -305,7 +305,7 @@
      "timeout": 120000
     }
    },
-   "id": "6966f42c-3fcf-415a-9da6-50710e7f2065",
+   "id": "efff1811-29db-4bde-9282-628527909b66",
    "name": "Repair SQL",
    "type": "n8n-nodes-base.httpRequest",
    "typeVersion": 4.2,
@@ -327,7 +327,7 @@
    "parameters": {
     "jsCode": "const text = r => (r?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();\nconst pj = s => { try { return JSON.parse(String(s).replace(/^```(json)?|```$/g, '').trim()); } catch (e) { return null; } };\n\n// Checks in n8n before the database's own guard: one SELECT, nothing outside core and analytics.\nconst precheck = sql => {\n  const bare = String(sql || '').replace(/'[^']*'/g, \"''\");\n  if (/\\$/.test(sql)) return 'dollar signs are not allowed';\n  if (/;/.test(bare.replace(/;\\s*$/, ''))) return 'one statement only';\n  if (!/^\\s*(select|with)\\s/i.test(bare)) return 'only SELECT queries are allowed';\n  if (/\\b(insert|update|delete|merge|truncate|drop|alter|create|grant|revoke|copy|call|execute|vacuum|set|lock|pg_sleep|dblink)\\b/i.test(bare)) return 'the query tries to change something';\n  if (/\\b(app|guard|pg_catalog|information_schema|pg_authid|pg_shadow)\\s*\\./i.test(bare) || /\\bpg_(authid|shadow|user|roles)\\b/i.test(bare)) return 'the query reaches outside core and analytics';\n  return '';\n};\nconst guarded = sql => `select guard.run_readonly($G$${String(sql).replace(/;\\s*$/, '')}$G$) as rows`;\n\nconst out = pj(text($json)) || {}, prev = $('Check Result').first().json;\nconst sql = out.sql ? String(out.sql).trim() : '';\nconst why = sql ? precheck(sql) : 'no corrected query';\nreturn [{ json: { ...prev, sql: sql || prev.sql, blocked: why, run: sql && !why ? guarded(sql) : '', repaired: true } }];"
    },
-   "id": "842ed449-a630-441c-8ce2-c7299b6a7907",
+   "id": "aea3d208-33e2-458f-920a-61263ffb5ab2",
    "name": "Check Repaired SQL",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -342,7 +342,7 @@
     "query": "={{ $json.run || 'select null::jsonb as rows' }}",
     "options": {}
    },
-   "id": "3eea364e-86d1-4f21-9f48-6c4f8ea6637e",
+   "id": "903715a9-e84f-4277-b517-b40a25a34b6b",
    "name": "Run Repaired SQL",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -366,7 +366,7 @@
    "parameters": {
     "jsCode": "// Whatever path ran, collect one result.\nconst pick = n => $(n).isExecuted ? $(n).first().json : null;\nlet r = pick('Check SQL');\nconst first = pick('Check Result');\nif (first) r = first;\nconst fixed = pick('Check Repaired SQL');\nif (fixed) { const ran = pick('Run Repaired SQL') || {};\n  const err = ran.error ? String(ran.error.message || ran.error) : '';\n  r = { ...fixed, rows: Array.isArray(ran.rows) ? ran.rows : [], error: fixed.blocked || err }; }\nif (r.blocked && !r.error) r.error = 'blocked: ' + r.blocked;\nreturn [{ json: { ...r, rows: (r.rows || []).slice(0, 200) } }];"
    },
-   "id": "b7e4b590-4f5c-4303-b395-84999f7ded8d",
+   "id": "db380a9d-cb6b-4eb7-b7ba-71efd29aed22",
    "name": "Result",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -379,7 +379,7 @@
    "parameters": {
     "jsCode": "const gem = (system, user, json = true, temperature = 0.2) => ({ systemInstruction: { parts: [{ text: system }] },\n  contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: { temperature, ...(json ? { responseMimeType: 'application/json' } : {}) } });\n\nconst r = $json, Q = $('Read Question').first().json;\nconst lang = Q.lang === 'ar' ? 'Arabic' : 'English';\nif (!r.sql && r.reply) return [{ json: { body: null, direct: r.reply } }];\nif (r.error) return [{ json: { body: null, direct: /blocked/.test(r.error)\n  ? (Q.lang === 'ar' ? 'لا أستطيع تنفيذ هذا الطلب: بصيرة تقرأ بيانات المبيعات فقط ولا تغيّر أي شيء.' : 'I can’t run that: Basira only reads the sales data and never changes anything.')\n  : (Q.lang === 'ar' ? 'لم أستطع حساب الإجابة. جرّب صياغة السؤال بطريقة أخرى.' : 'I couldn’t work that out. Try asking in a different way.') } }];\nconst system = `You are Basira, a business analyst. Answer in ${lang}, in at most 90 words, using only the numbers in the result rows.\nLead with the answer itself. Money is GBP (£). If the rows are empty, say no matching data was found. No markdown headings.`;\nconst user = `Question: ${Q.question}\\nSQL: ${r.sql}\\nRows (first 40): ${JSON.stringify(r.rows.slice(0, 40))}`;\nreturn [{ json: { body: gem(system, user, false, 0.3) } }];"
    },
-   "id": "8eeaeee5-b3e4-4c66-8f9e-44cac49c8156",
+   "id": "310e1168-584e-4f70-93a1-5ae1fad96449",
    "name": "Build Answer Request",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -399,7 +399,7 @@
      },
      "conditions": [
       {
-       "id": "f8d20a22-6377-4cea-8f81-c94b63729819",
+       "id": "a1fa765e-0e87-4ee1-8922-7f7882224a4a",
        "leftValue": "={{ !!$json.body }}",
        "rightValue": "",
        "operator": {
@@ -413,7 +413,7 @@
     },
     "options": {}
    },
-   "id": "2b03b552-6360-4d50-b415-f4f57a1ec21f",
+   "id": "d22bf598-f228-4223-bf18-9b4768bfc6d0",
    "name": "Needs Wording?",
    "type": "n8n-nodes-base.if",
    "typeVersion": 2.3,
@@ -435,7 +435,7 @@
      "timeout": 120000
     }
    },
-   "id": "310bcc1c-24cf-44d1-99d3-683b833d536b",
+   "id": "aa73151d-6014-4db6-8f39-fc4a9a8ddcff",
    "name": "Write Answer",
    "type": "n8n-nodes-base.httpRequest",
    "typeVersion": 4.2,
@@ -457,7 +457,7 @@
    "parameters": {
     "jsCode": "const text = r => (r?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();\nconst pj = s => { try { return JSON.parse(String(s).replace(/^```(json)?|```$/g, '').trim()); } catch (e) { return null; } };\n\nconst r = $('Result').first().json, Q = $('Read Question').first().json;\nlet answer = $('Build Answer Request').first().json.direct || '';\nif (!answer && $('Write Answer').isExecuted) answer = text($('Write Answer').first().json);\nif (!answer) answer = Q.lang === 'ar' ? 'هذه النتائج من قاعدة البيانات.' : 'Here are the results from the database.';\nconst cols = r.rows.length ? Object.keys(r.rows[0]) : [];\nreturn [{ json: { question: Q.question, lang: Q.lang, channel: Q.channel, title: r.title, chart: r.chart, sql: r.sql || null,\n  columns: cols, rows: r.rows.slice(0, 50), row_count: r.rows.length, answer, ok: !r.error && !!r.sql, blocked: /blocked/.test(r.error || '') || (!r.sql && !!r.reply),\n  error: r.error || '', repaired: !!r.repaired, ms: Date.now() - Q.started } }];"
    },
-   "id": "d76a843f-8a76-4eaf-9741-a5ba50529e17",
+   "id": "e33d8cc0-39df-40e5-98bd-7f79afab61a5",
    "name": "Final Answer",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -470,7 +470,7 @@
    "parameters": {
     "jsCode": "const lit = v => v === null || v === undefined ? 'null' : '$T$' + String(v).replace(/\\$/g, '＄') + '$T$';\nconst jlit = v => lit(JSON.stringify(v ?? null)) + '::jsonb';\n\nconst a = $json;\nconst sql = `with q as (insert into app.questions (channel, question, lang, sql, ok, blocked_reason, answer, rows, ms)\n  values (${lit(a.channel)}, ${lit(a.question)}, ${lit(a.lang)}, ${lit(a.sql)}, ${a.ok}, ${lit(a.error || null)}, ${lit(a.answer)}, ${a.row_count}, ${a.ms}) returning question_id)\n  insert into app.audit_log (actor, action, detail) select ${lit('analyst:' + a.channel)}, ${lit(a.blocked ? 'question_blocked' : 'question_answered')},\n  jsonb_build_object('question_id', question_id, 'repaired', ${a.repaired}) from q`;\nreturn [{ json: { sql } }];"
    },
-   "id": "fb03ff12-5576-4513-af82-da5f5ef6e3fd",
+   "id": "9a0ff45e-aa08-4dc8-ad16-eec061ed42cb",
    "name": "Log Row",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -485,7 +485,7 @@
     "query": "={{ $json.sql }}",
     "options": {}
    },
-   "id": "1b3b1d1f-c1e5-4a08-8f46-757eb1cd9b5c",
+   "id": "f0227e5c-49bf-4c67-9cf6-2489d464b691",
    "name": "Log Question",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -509,7 +509,7 @@
    "parameters": {
     "jsCode": "return [{ json: $('Final Answer').first().json }];"
    },
-   "id": "7d164599-3eb7-4714-b3d7-7e489f1796e5",
+   "id": "41be0e07-e65f-4f58-b0ad-a7f0b89ab221",
    "name": "Answer Out",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -529,7 +529,7 @@
      },
      "conditions": [
       {
-       "id": "b26c77fc-0195-4fbb-b2b8-4ce1d07d05a8",
+       "id": "3aea90bd-da02-48e8-ac3a-491783769c2c",
        "leftValue": "={{ $('Read Question').first().json.via === 'webhook' }}",
        "rightValue": "",
        "operator": {
@@ -543,7 +543,7 @@
     },
     "options": {}
    },
-   "id": "4e6cc4ef-b699-4748-9aa5-c632380efe33",
+   "id": "70108775-f6da-41d6-b1e7-cc3b82abc215",
    "name": "From Website?",
    "type": "n8n-nodes-base.if",
    "typeVersion": 2.3,
@@ -567,7 +567,7 @@
      }
     }
    },
-   "id": "854d44a5-e5bd-4f86-9a78-23e9bd1a8ea0",
+   "id": "190a4020-7dd0-4318-bffa-8663e48f930b",
    "name": "Send Answer",
    "type": "n8n-nodes-base.respondToWebhook",
    "typeVersion": 1.1,
@@ -580,7 +580,7 @@
    "parameters": {
     "jsCode": "return [{ json: { question: $('Read Question').first().json.question, answer: $('Build SQL Request').first().json.skip, ok: false, rows: [], columns: [] } }];"
    },
-   "id": "12b5ef58-0dee-4189-a75b-b9d864a15350",
+   "id": "9b317efe-aab9-4e63-9881-3d2a255b52ad",
    "name": "Not Asked",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -600,7 +600,7 @@
      },
      "conditions": [
       {
-       "id": "1ab11651-6845-4c87-8da5-2844d8c051c1",
+       "id": "c99ae193-ab06-4eda-a90f-a201184d000c",
        "leftValue": "={{ $('Read Question').first().json.via === 'webhook' }}",
        "rightValue": "",
        "operator": {
@@ -614,7 +614,7 @@
     },
     "options": {}
    },
-   "id": "842d350d-faa6-4e1d-bce6-cad2ca67632c",
+   "id": "80b37339-96a7-4040-8ac5-4d723c9f2d6c",
    "name": "Not Asked From Website?",
    "type": "n8n-nodes-base.if",
    "typeVersion": 2.3,
@@ -638,7 +638,7 @@
      }
     }
    },
-   "id": "dfeae0ba-e8ab-4730-88cc-f6091f0b39cf",
+   "id": "9cfd907b-8463-4253-82d9-91fb187e1e44",
    "name": "Send Not Asked",
    "type": "n8n-nodes-base.respondToWebhook",
    "typeVersion": 1.1,
@@ -651,7 +651,7 @@
    "parameters": {
     "jsCode": "return [{ json: $('Final Answer').first().json }];"
    },
-   "id": "e0c4ce73-ea8f-4b19-81f1-a68e41302530",
+   "id": "660c74ff-bb5a-4fda-90ff-0be93a489598",
    "name": "Return Answer",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -664,7 +664,7 @@
    "parameters": {
     "jsCode": "return [$('Not Asked').first()];"
    },
-   "id": "e918f1d3-1d52-4915-ab87-5afe31d1f1ea",
+   "id": "ff99b5e2-55ef-44d1-ab8b-1244c63073cf",
    "name": "Return Not Asked",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,

@@ -16,7 +16,7 @@
      ]
     }
    },
-   "id": "d58d0e87-4635-41c0-9ed4-c7f23c402397",
+   "id": "b5fcba33-6fb2-49d5-8acc-45282e920e66",
    "name": "Every Monday 08:20",
    "type": "n8n-nodes-base.scheduleTrigger",
    "typeVersion": 1.3,
@@ -31,7 +31,7 @@
     "query": "with d as (select app.business_date() as today),\nl as (select l.* from core.invoice_lines l, d where l.invoice_date > d.today - 90 and l.invoice_date <= d.today),\nrev as (select sum(line_amount) v from l where line_type = 'product' and invoice_type = 'sale'),\ncanc as (select -sum(line_amount) v, count(distinct invoice) n from l where line_type = 'product' and invoice_type = 'cancellation'),\ncanc_top as (select coalesce(p.description, l.stock_code) item, round(-sum(l.line_amount)) lost, count(distinct l.invoice) times\n  from l left join core.products p using (stock_code) where l.line_type = 'product' and l.invoice_type = 'cancellation' group by 1 order by 2 desc limit 5),\ncanc_cust as (select l.customer_id, round(-sum(l.line_amount)) lost, count(distinct l.invoice) times from l where l.line_type = 'product' and l.invoice_type = 'cancellation' and l.customer_id is not null\n  group by 1 having count(distinct l.invoice) >= 3 order by 2 desc limit 5),\nunder as (select coalesce(p.description, l.stock_code) item, round(sum((p.list_price - l.unit_price) * l.quantity)) gap, count(*) lines\n  from l join core.products p using (stock_code) where l.line_type = 'product' and l.invoice_type = 'sale' and p.list_price > 0 and l.unit_price < p.list_price * 0.7\n  group by 1 order by 2 desc limit 5),\nunder_total as (select sum((p.list_price - l.unit_price) * l.quantity) v from l join core.products p using (stock_code)\n  where l.line_type = 'product' and l.invoice_type = 'sale' and p.list_price > 0 and l.unit_price < p.list_price * 0.7),\nother as (select -sum(line_amount) filter (where line_type = 'discount') discounts, -sum(line_amount) filter (where line_type = 'bad_debt') bad_debt,\n  sum(abs(line_amount)) filter (where line_type in ('manual', 'adjustment')) manual, count(*) filter (where line_type in ('manual', 'adjustment')) manual_lines from l),\nnopost as (select count(*) n, round(sum(v)) v from (select l.invoice, sum(l.line_amount) v from l where l.invoice_type = 'sale' and l.country <> 'United Kingdom' group by 1\n  having bool_and(l.line_type <> 'postage') and bool_or(l.line_type = 'product')) x)\nselect (select today from d)::text today, round((select v from rev)) revenue, round((select v from canc)) cancelled, (select n from canc) cancelled_orders,\n  (select json_agg(canc_top) from canc_top) top_cancelled, (select json_agg(canc_cust) from canc_cust) repeat_cancellers,\n  round((select v from under_total)) below_list, (select json_agg(under) from under) top_below_list,\n  round((select discounts from other)) discounts, round((select bad_debt from other)) bad_debt, round((select manual from other)) manual, (select manual_lines from other) manual_lines,\n  (select n from nopost) export_orders_no_postage, (select v from nopost) export_value_no_postage",
     "options": {}
    },
-   "id": "96b8c379-8bab-4c18-9041-3d5f0a40605e",
+   "id": "9fd150eb-539f-4661-9a16-b7853727bb08",
    "name": "Scan Last 90 Days",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -54,7 +54,7 @@
    "parameters": {
     "jsCode": "const num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };\nconst gbp = v => '£' + Math.round(num(v)).toLocaleString('en-GB');\nconst lit = v => v === null || v === undefined ? 'null' : '$T$' + String(v).replace(/\\$/g, '＄') + '$T$';\nconst jlit = v => lit(JSON.stringify(v ?? null)) + '::jsonb';\n\nconst L = $json, rev = Math.max(num(L.revenue), 1);\nconst leaks = [\n  { key: 'leak_cancellations', title: 'Cancelled orders', value: num(L.cancelled), detail: `${L.cancelled_orders} cancelled orders in 90 days` },\n  { key: 'leak_below_list', title: 'Sold far below list price', value: num(L.below_list), detail: 'Lines sold at under 70% of the list price' },\n  { key: 'leak_manual', title: 'Manual adjustments', value: num(L.manual), detail: `${L.manual_lines} manual or adjustment lines` },\n  { key: 'leak_discounts', title: 'Discount lines', value: num(L.discounts), detail: 'Discounts given on invoices' },\n  { key: 'leak_bad_debt', title: 'Bad debt written off', value: num(L.bad_debt), detail: 'Amounts written off as unpaid' },\n  { key: 'leak_export_postage', title: 'Export orders without postage', value: 0, detail: `${L.export_orders_no_postage} export orders worth ${gbp(L.export_value_no_postage)} had no postage line` }\n].map(l => ({ ...l, share: l.value / rev, severity: l.value / rev > 0.03 ? 'high' : l.value / rev > 0.01 ? 'medium' : 'low' }));\nconst total = leaks.reduce((a, l) => a + l.value, 0);\nconst sql = 'insert into analytics.risks (risk_key, title, severity, score, detail, updated_at) values ' + leaks.map(l =>\n  `(${lit(l.key)}, ${lit(l.title)}, ${lit(l.severity)}, ${Math.round(l.share * 10000) / 100}, ${lit(l.detail + ' · ' + gbp(l.value))}, now())`).join(', ')\n  + ' on conflict (risk_key) do update set title = excluded.title, severity = excluded.severity, score = excluded.score, detail = excluded.detail, updated_at = now()';\nreturn [{ json: { leaks, total, revenue: rev, sql, L } }];"
    },
-   "id": "390fe5b8-cc07-4d33-b7a1-58450f2dbcec",
+   "id": "026c3a01-1eda-469b-a43d-5beffc7bb670",
    "name": "Leak List",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -69,7 +69,7 @@
     "query": "={{ $json.sql }}",
     "options": {}
    },
-   "id": "98cb79c4-2354-4401-ba3b-be7799ff8d28",
+   "id": "910e7aa3-e17a-418b-b342-8c2d4e7709a8",
    "name": "Save Leak Risks",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -92,7 +92,7 @@
    "parameters": {
     "jsCode": "const gem = (system, user, json = true, temperature = 0.2) => ({ systemInstruction: { parts: [{ text: system }] },\n  contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: { temperature, ...(json ? { responseMimeType: 'application/json' } : {}) } });\n\nconst x = $('Leak List').first().json;\nconst system = 'You are Basira. In 3 short sentences of plain English, tell the owner of a UK online gift shop where money is leaking and the single most useful thing to check first. Use only these numbers. Money is GBP.';\nreturn [{ json: { body: gem(system, JSON.stringify({ revenue_90d: x.revenue, leaks: x.leaks, top_cancelled: x.L.top_cancelled, repeat_cancellers: x.L.repeat_cancellers, top_below_list: x.L.top_below_list }), false, 0.3) } }];"
    },
-   "id": "e5ad8b4e-b1ed-4ca5-a6d7-2745f3e4b1f9",
+   "id": "1b9fe3bb-d251-41b3-83fe-b94e7564346f",
    "name": "Leak Summary Request",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -114,7 +114,7 @@
      "timeout": 120000
     }
    },
-   "id": "5b485d2b-49ce-4ab2-8370-5dafe40f3d97",
+   "id": "9d528c5f-10e4-4b59-a78b-06d8e5d03aad",
    "name": "Write Leak Summary",
    "type": "n8n-nodes-base.httpRequest",
    "typeVersion": 4.2,
@@ -138,7 +138,7 @@
     "query": "select key, value from app.settings",
     "options": {}
    },
-   "id": "b696a98b-d7a4-4981-a6c4-8a91c8a897cb",
+   "id": "7f797d42-2c46-450b-a7df-a060bd81f15d",
    "name": "Settings",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -162,7 +162,7 @@
    "parameters": {
     "jsCode": "const S = Object.fromEntries($('Settings').all().map(i => [i.json.key, i.json.value]));\nconst text = r => (r?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();\nconst pj = s => { try { return JSON.parse(String(s).replace(/^```(json)?|```$/g, '').trim()); } catch (e) { return null; } };\nconst num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };\nconst gbp = v => '£' + Math.round(num(v)).toLocaleString('en-GB');\nconst esc = s => String(s ?? '').replace(/[&<>\"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\nconst mail = (title, body) => `<div style=\"font-family:Segoe UI,Arial,sans-serif;max-width:640px;margin:auto;color:#1d2433\">\n<div style=\"background:#0f2a2e;color:#f4efe3;padding:18px 22px;border-radius:10px 10px 0 0\"><div style=\"font-size:12px;letter-spacing:2px;color:#e7b65b\">BASIRA · بصيرة</div>\n<div style=\"font-size:20px;font-weight:600;margin-top:4px\">${esc(title)}</div></div>\n<div style=\"border:1px solid #e4dfd2;border-top:0;padding:18px 22px;border-radius:0 0 10px 10px;line-height:1.55\">${body}</div>\n<div style=\"font-size:11px;color:#8a8f98;margin-top:10px;text-align:center\">Basira replays the UCI Online Retail II dataset (CC BY 4.0, Chen 2012) on a business clock. OMNA Automation Studio portfolio project.</div></div>`;\nconst table = (cols, rows) => `<table style=\"border-collapse:collapse;width:100%;font-size:13px\"><tr>${cols.map(c => `<th style=\"text-align:left;border-bottom:2px solid #0f2a2e;padding:5px\">${esc(c)}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(v => `<td style=\"border-bottom:1px solid #eee;padding:5px\">${esc(v)}</td>`).join('')}</tr>`).join('')}</table>`;\n\nconst x = $('Leak List').first().json, L = x.L, note = text($('Write Leak Summary').first().json);\nconst html = mail(`Revenue leakage · last 90 days to ${L.today}`, `<p>${esc(note)}</p>`\n  + table(['Leak', 'Amount', 'Share of revenue', 'Detail'], x.leaks.map(l => [l.title, gbp(l.value), (l.share * 100).toFixed(2) + '%', l.detail]))\n  + '<p><b>Most cancelled products</b></p>' + table(['Product', 'Lost', 'Times'], (L.top_cancelled || []).map(r => [r.item, gbp(r.lost), r.times]))\n  + '<p><b>Customers who cancel often</b></p>' + table(['Customer', 'Lost', 'Cancellations'], (L.repeat_cancellers || []).map(r => [r.customer_id, gbp(r.lost), r.times])));\nreturn [{ json: { email: S.owner_email, chat: S.telegram_chat_id, subject: `Basira · ${gbp(x.total)} of leakage found in 90 days`, html, tg: `<b>Basira leakage scan</b>\\n${gbp(x.total)} in 90 days (${(x.total / x.revenue * 100).toFixed(1)}% of revenue).\\n${esc(note)}` } }];"
    },
-   "id": "7d098cba-8ba6-4ecd-9d01-0b2d8dfe2b27",
+   "id": "dfc4cab3-8ff7-480e-a411-05d36a492f00",
    "name": "Leak Message",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -181,7 +181,7 @@
      "appendAttribution": false
     }
    },
-   "id": "e2aa09ee-9008-4657-b17f-ff36e89f81f7",
+   "id": "e9baf944-93ac-4cad-a977-8187af0a85db",
    "name": "Leak Email",
    "type": "n8n-nodes-base.gmail",
    "typeVersion": 2.1,
@@ -208,7 +208,7 @@
      },
      "conditions": [
       {
-       "id": "0aba8b75-2b5d-4833-bb25-be8820683d25",
+       "id": "4917253c-4f81-4339-86e2-e043d3a39403",
        "leftValue": "={{ !!$('Leak Message').first().json.chat && !!$('Leak Message').first().json.tg }}",
        "rightValue": "",
        "operator": {
@@ -222,7 +222,7 @@
     },
     "options": {}
    },
-   "id": "cfea540e-5184-48e6-91c1-f8ca28f5e0a4",
+   "id": "83e0ada5-314e-4e30-8ea1-520b9b7d8220",
    "name": "Leak Telegram Set?",
    "type": "n8n-nodes-base.if",
    "typeVersion": 2.3,
@@ -240,7 +240,7 @@
      "parse_mode": "HTML"
     }
    },
-   "id": "6e6613e4-415e-42f0-93c7-d12bf883b8f0",
+   "id": "874bb4f5-cc09-4833-831f-4955d4ab48ee",
    "name": "Leak Telegram",
    "type": "n8n-nodes-base.telegram",
    "typeVersion": 1.2,

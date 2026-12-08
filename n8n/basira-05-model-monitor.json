@@ -13,7 +13,7 @@
      ]
     }
    },
-   "id": "dc023f65-6292-4852-a42d-28af2c06d350",
+   "id": "bdbd2e30-ed6d-4b6f-9281-594e8c94cb44",
    "name": "Every Day 09:05",
    "type": "n8n-nodes-base.scheduleTrigger",
    "typeVersion": 1.3,
@@ -28,7 +28,7 @@
     "query": "with u as (update analytics.forecasts f set actual = k.revenue from analytics.daily_kpis k\n    where k.day = f.target_date and f.actual is null and f.target_date < app.business_date() returning 1),\nfc as (select f.horizon <= 7 as short, abs(f.yhat - k.revenue) / nullif(k.revenue, 0) as ape, (k.revenue between f.lo and f.hi) as inside\n    from analytics.forecasts f join analytics.daily_kpis k on k.day = f.target_date\n    where f.target_date < app.business_date() and f.target_date >= app.business_date() - 35 and k.orders > 0\n      and f.as_of = (select max(as_of) from analytics.forecasts f2 where f2.target_date = f.target_date and f2.as_of < f.target_date)),\nch as (select c.customer_id, c.segment, exists (select 1 from core.invoice_lines l where l.customer_id = c.customer_id and l.invoice_type = 'sale'\n      and l.invoice_date > c.scored_at and l.invoice_date <= c.scored_at + 60) as came_back\n    from analytics.churn_scores c where c.scored_at between app.business_date() - 120 and app.business_date() - 60)\nselect (select count(*) from u) as actuals_filled,\n  (select round(avg(ape)::numeric, 4) from fc where short) as mape_7d, (select count(*) from fc where short) as forecast_points,\n  (select round(avg(inside::int)::numeric, 3) from fc) as interval_coverage,\n  (select round(avg((not came_back)::int)::numeric, 3) from ch where segment in ('at_risk', 'lost')) as churn_precision,\n  (select round(avg(came_back::int)::numeric, 3) from ch where segment in ('champion', 'loyal')) as loyal_return_rate,\n  (select count(*) from ch) as churn_points, app.setting('mape_limit', '0.25')::numeric as mape_limit",
     "options": {}
    },
-   "id": "23277d71-ae92-4270-bc66-f16ff4def1c1",
+   "id": "f4d99084-80da-4e10-9a4e-72c1fa647059",
    "name": "Measure Models",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -51,7 +51,7 @@
    "parameters": {
     "jsCode": "const lit = v => v === null || v === undefined ? 'null' : '$T$' + String(v).replace(/\\$/g, '＄') + '$T$';\nconst jlit = v => lit(JSON.stringify(v ?? null)) + '::jsonb';\nconst num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };\nconst gbp = v => '£' + Math.round(num(v)).toLocaleString('en-GB');\n\nconst m = $json, issues = [];\nif (num(m.forecast_points) >= 10 && num(m.mape_7d) > num(m.mape_limit)) issues.push(`forecast error ${(num(m.mape_7d) * 100).toFixed(1)}% is above the ${(num(m.mape_limit) * 100).toFixed(0)}% limit`);\nif (num(m.forecast_points) >= 10 && num(m.interval_coverage) < 0.7) issues.push(`only ${(num(m.interval_coverage) * 100).toFixed(0)}% of actual days fell inside the forecast range`);\nif (num(m.churn_points) >= 50 && num(m.churn_precision) < 0.5) issues.push(`only ${(num(m.churn_precision) * 100).toFixed(0)}% of customers flagged at risk actually stayed away`);\nconst runs = [['forecast', 'mape_7d', m.mape_7d], ['forecast', 'interval_coverage', m.interval_coverage], ['churn', 'precision_60d', m.churn_precision], ['churn', 'loyal_return_rate', m.loyal_return_rate]]\n  .filter(r => r[2] !== null && r[2] !== undefined);\nlet sql = runs.length ? 'insert into analytics.model_runs (model, metric, value, detail) values ' + runs.map(r => `(${lit(r[0])}, ${lit(r[1])}, ${num(r[2])}, ${jlit({ points: r[0] === 'forecast' ? m.forecast_points : m.churn_points })})`).join(', ') : 'select 1';\nreturn [{ json: { ...m, issues, sql, retrain: issues.some(i => /forecast/.test(i)) } }];"
    },
-   "id": "c8ff780d-dd18-4952-a3b1-ad2b2be65b86",
+   "id": "3c59429d-f8b1-4f81-8414-2c7b460f306e",
    "name": "Judge Models",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -66,7 +66,7 @@
     "query": "={{ $json.sql }}",
     "options": {}
    },
-   "id": "df245ef1-85df-4a27-a6e8-c565f23eac2c",
+   "id": "4bcc5ba8-2103-4c7c-8e28-bcda7fffb01b",
    "name": "Log Model Health",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -96,7 +96,7 @@
      },
      "conditions": [
       {
-       "id": "146a5666-19b3-4a76-a70d-08ba7fd6cb10",
+       "id": "ff642e9c-cfe5-492e-a8a0-7bc1732c6711",
        "leftValue": "={{ $('Judge Models').first().json.retrain }}",
        "rightValue": "",
        "operator": {
@@ -110,7 +110,7 @@
     },
     "options": {}
    },
-   "id": "4626b056-7c40-4ee2-8c86-5e86b6ea8111",
+   "id": "d1485be1-ef25-4bf2-9fb4-1e3a3ad6e4fb",
    "name": "Forecast Drifting?",
    "type": "n8n-nodes-base.if",
    "typeVersion": 2.3,
@@ -152,7 +152,7 @@
      "waitForSubWorkflow": true
     }
    },
-   "id": "6329cde0-4031-4244-845d-cc8a91bf4417",
+   "id": "465d06fb-54f0-40cc-8bcb-be827347643d",
    "name": "Retrain Forecast",
    "type": "n8n-nodes-base.executeWorkflow",
    "typeVersion": 1.3,
@@ -173,7 +173,7 @@
      },
      "conditions": [
       {
-       "id": "ce2feda3-e2f2-442d-8ca9-cc28fffac253",
+       "id": "209f4e53-cd8e-4058-b90b-f90d7bd9823c",
        "leftValue": "={{ $('Judge Models').first().json.issues.length > 0 }}",
        "rightValue": "",
        "operator": {
@@ -187,7 +187,7 @@
     },
     "options": {}
    },
-   "id": "f4ddf7bc-58fa-4c89-9242-f6b958e2199b",
+   "id": "12380da1-8b43-4382-af41-3597537f4708",
    "name": "Any Issue?",
    "type": "n8n-nodes-base.if",
    "typeVersion": 2.3,
@@ -200,7 +200,7 @@
    "parameters": {
     "jsCode": "const lit = v => v === null || v === undefined ? 'null' : '$T$' + String(v).replace(/\\$/g, '＄') + '$T$';\nconst jlit = v => lit(JSON.stringify(v ?? null)) + '::jsonb';\n\nconst m = $('Judge Models').first().json;\nreturn [{ json: { sql: `insert into app.incidents (kind, title, severity, detail) values ('model', 'Model health check found ${m.issues.length} issue(s)', 'medium', ${jlit(m)}) returning incident_id` } }];"
    },
-   "id": "d131d42b-6485-4e21-88da-49d2cb078629",
+   "id": "93dac9fc-f905-49a3-9c40-46932d4ec549",
    "name": "Model Incident",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -215,7 +215,7 @@
     "query": "={{ $json.sql }}",
     "options": {}
    },
-   "id": "41e1ec97-27e5-454a-bb6c-cc930b3181c9",
+   "id": "0daf7ba6-a162-4c80-8dd1-964f6b51cdaa",
    "name": "Save Model Incident",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -240,7 +240,7 @@
     "query": "select key, value from app.settings",
     "options": {}
    },
-   "id": "edf7d6c7-2078-42f4-9663-f07fc7c4aa45",
+   "id": "d29c99e4-3a63-4b89-8c40-3042619a277d",
    "name": "Settings",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -264,7 +264,7 @@
    "parameters": {
     "jsCode": "const S = Object.fromEntries($('Settings').all().map(i => [i.json.key, i.json.value]));\nconst esc = s => String(s ?? '').replace(/[&<>\"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\nconst mail = (title, body) => `<div style=\"font-family:Segoe UI,Arial,sans-serif;max-width:640px;margin:auto;color:#1d2433\">\n<div style=\"background:#0f2a2e;color:#f4efe3;padding:18px 22px;border-radius:10px 10px 0 0\"><div style=\"font-size:12px;letter-spacing:2px;color:#e7b65b\">BASIRA · بصيرة</div>\n<div style=\"font-size:20px;font-weight:600;margin-top:4px\">${esc(title)}</div></div>\n<div style=\"border:1px solid #e4dfd2;border-top:0;padding:18px 22px;border-radius:0 0 10px 10px;line-height:1.55\">${body}</div>\n<div style=\"font-size:11px;color:#8a8f98;margin-top:10px;text-align:center\">Basira replays the UCI Online Retail II dataset (CC BY 4.0, Chen 2012) on a business clock. OMNA Automation Studio portfolio project.</div></div>`;\nconst table = (cols, rows) => `<table style=\"border-collapse:collapse;width:100%;font-size:13px\"><tr>${cols.map(c => `<th style=\"text-align:left;border-bottom:2px solid #0f2a2e;padding:5px\">${esc(c)}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(v => `<td style=\"border-bottom:1px solid #eee;padding:5px\">${esc(v)}</td>`).join('')}</tr>`).join('')}</table>`;\n\nconst m = $('Judge Models').first().json;\nconst html = mail('Model health check', '<p>Basira checked its own models against what actually happened:</p><ul>' + m.issues.map(i => `<li>${esc(i)}</li>`).join('') + '</ul>'\n  + (m.retrain ? '<p>The forecast was retrained automatically with a fresh parameter search.</p>' : ''));\nreturn [{ json: { email: S.owner_email, chat: S.telegram_chat_id, subject: 'Basira · model health issue', html, tg: '<b>Basira · model check</b>\\n' + m.issues.map(i => '• ' + i).join('\\n') } }];"
    },
-   "id": "e02fd146-eaeb-457c-9afe-06eb0518d452",
+   "id": "6dc7dcb9-9c8c-4813-9f32-9d4dc69f1359",
    "name": "Model Message",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -283,7 +283,7 @@
      "appendAttribution": false
     }
    },
-   "id": "f82bbabd-9714-49f3-bf5c-6be004100493",
+   "id": "06ef52bb-c3ce-4da5-a7bd-1c8e8c103c2b",
    "name": "Model Email",
    "type": "n8n-nodes-base.gmail",
    "typeVersion": 2.1,
@@ -310,7 +310,7 @@
      },
      "conditions": [
       {
-       "id": "4c6d15cc-3496-489a-b541-81f486037a34",
+       "id": "d6534a0f-0df8-49af-ac78-ea0148f67783",
        "leftValue": "={{ !!$('Model Message').first().json.chat && !!$('Model Message').first().json.tg }}",
        "rightValue": "",
        "operator": {
@@ -324,7 +324,7 @@
     },
     "options": {}
    },
-   "id": "832144ed-1ee0-41c4-81a9-b2b70f3338fb",
+   "id": "7426b70b-4040-4805-82fc-3f0b820c4099",
    "name": "Model Telegram Set?",
    "type": "n8n-nodes-base.if",
    "typeVersion": 2.3,
@@ -342,7 +342,7 @@
      "parse_mode": "HTML"
     }
    },
-   "id": "e5ad5a24-10f8-43f0-a5ba-9e3ccbec7a0f",
+   "id": "cc25126f-6d3e-49d9-9320-7478b68384dd",
    "name": "Model Telegram",
    "type": "n8n-nodes-base.telegram",
    "typeVersion": 1.2,
