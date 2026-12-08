@@ -8,7 +8,7 @@
     "responseMode": "responseNode",
     "options": {}
    },
-   "id": "f244d4ba-2c21-478d-a3bb-b1f4ee5c6a46",
+   "id": "8a99bdeb-c7db-4eac-bb5d-e3aab1457f85",
    "name": "Decision Link",
    "type": "n8n-nodes-base.webhook",
    "typeVersion": 2,
@@ -16,13 +16,13 @@
     0,
     0
    ],
-   "webhookId": "ffb5c950-7c9e-4357-9fa3-865044d4a1a4"
+   "webhookId": "40e36ae8-e61b-4f48-ac1b-8ee5949c4da9"
   },
   {
    "parameters": {
     "jsCode": "const t = String($json.query?.token || '').replace(/[^a-f0-9]/g, '').slice(0, 32);\nreturn [{ json: { token: t } }];"
    },
-   "id": "8f7c308f-eb1a-4523-b119-3e236cf78d6b",
+   "id": "5e68948c-a089-4425-a8dc-0e6d63255305",
    "name": "Read Token",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -37,7 +37,7 @@
     "query": "=select decision_id, kind, title, payload, status, created_at::text, expires_at::text, (expires_at < now()) as expired, result, note from app.decisions where token = '{{ $json.token }}' and length('{{ $json.token }}') = 32",
     "options": {}
    },
-   "id": "ce8ae5e9-b03d-46fa-b0e1-144a2db20bbf",
+   "id": "27158f21-b218-4068-9b81-d2597871aad6",
    "name": "Find Decision",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -60,7 +60,7 @@
    "parameters": {
     "jsCode": "const esc = s => String(s ?? '').replace(/[&<>\"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\nconst page = (title, body) => `<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Basira · ${esc(title)}</title>\n<style>body{margin:0;background:#f4efe3;font:15px/1.55 \"Segoe UI\",Arial,sans-serif;color:#1d2433}main{max-width:720px;margin:32px auto;background:#fff;border-radius:14px;overflow:hidden;box-shadow:0 8px 30px #0f2a2e22}\nheader{background:#0f2a2e;color:#f4efe3;padding:22px 26px}header small{color:#e7b65b;letter-spacing:2px}h1{margin:6px 0 0;font-size:22px}section{padding:22px 26px}\ntable{border-collapse:collapse;width:100%;font-size:13px}th{text-align:left;border-bottom:2px solid #0f2a2e;padding:6px}td{border-bottom:1px solid #eee;padding:6px}\n.b{display:inline-block;border:0;border-radius:8px;padding:11px 18px;font-size:15px;cursor:pointer;margin-right:8px}.ok{background:#0f2a2e;color:#f4efe3}.no{background:#efe7d6;color:#7a2e1d}\n.tag{display:inline-block;padding:2px 10px;border-radius:20px;background:#efe7d6;font-size:12px}</style></head><body><main><header><small>BASIRA · بصيرة</small><h1>${esc(title)}</h1></header><section>${body}</section></main></body></html>`;\n\nconst d = $json, token = $('Read Token').first().json.token, money = v => '£' + Math.round(Number(v) || 0).toLocaleString('en-GB');\nif (!d.decision_id) return [{ json: { html: page('Link not found', '<p>This decision link is not valid.</p>') } }];\nconst P = d.payload || {};\nlet detail = '';\nif (d.kind === 'price_change') detail = '<table><tr><th>Product</th><th>Now</th><th>Proposed</th><th>Gain / quarter</th></tr>' + (P.items || []).map(r => `<tr><td>${esc(r.item)}</td><td>£${Number(r.list_price).toFixed(2)}</td><td>£${Number(r.new_price).toFixed(2)}</td><td>${money(r.quarterly_gain)}</td></tr>`).join('') + '</table>';\nif (d.kind === 'recovery_campaign') detail = `<p>Budget ${money(P.budget)} · expected to win back ${money(P.expected_value)}</p><table><tr><th>Customer</th><th>Action</th><th>Cost</th><th>Expected</th></tr>` + (P.customers || []).slice(0, 40).map(c => `<tr><td>${c.customer_id}</td><td>${esc(c.action)}</td><td>${money(c.cost)}</td><td>${money(c.expected)}</td></tr>`).join('') + '</table>';\nif (d.kind === 'pipeline_load') { const q = P.quality || {}; detail = `<p>${q.good} of ${q.total} lines passed (quality ${q.score}%), dated ${esc(q.first)} to ${esc(q.last)}. ${q.new_products} new products, ${q.new_customers} new customers.</p><table><tr><th>Check</th><th>Lines rejected</th></tr>` + Object.entries(q.issues || {}).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${v}</td></tr>`).join('') + '</table>'; }\nif (d.kind === 'retrain') detail = `<p>${esc(P.reason || 'Refit the forecast model.')}</p>`;\nconst open = d.status === 'pending' && !d.expired;\nconst buttons = open ? `<form method=\"post\" style=\"margin-top:20px\"><input type=\"hidden\" name=\"token\" value=\"${token}\">\n  <button class=\"b ok\" name=\"action\" value=\"approve\">Approve and run</button><button class=\"b no\" name=\"action\" value=\"reject\">Reject</button></form>`\n  : `<p class=\"tag\">${d.expired && d.status === 'pending' ? 'expired' : esc(d.status)}</p>` + (d.result ? `<pre style=\"white-space:pre-wrap;font-size:12px\">${esc(JSON.stringify(d.result, null, 1))}</pre>` : '');\nreturn [{ json: { html: page(d.title, `<p class=\"tag\">${esc(d.kind.replace('_', ' '))}</p> <small>created ${esc(d.created_at.slice(0, 16))}</small>${detail}${buttons}`) } }];"
    },
-   "id": "ee29b42b-ce0e-4381-9d90-6fb4b650eb0b",
+   "id": "4648f4db-32ab-4f21-88ac-a27a62af7c3e",
    "name": "Decision Page",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -88,7 +88,7 @@
      }
     }
    },
-   "id": "ff60635e-5d2f-4943-8ce3-d8a292f3bfeb",
+   "id": "5336bc1b-7310-48fd-bf8f-11f0e91de296",
    "name": "Show Decision",
    "type": "n8n-nodes-base.respondToWebhook",
    "typeVersion": 1.1,
@@ -104,7 +104,7 @@
     "responseMode": "responseNode",
     "options": {}
    },
-   "id": "0549b1ff-b3ef-4286-9d5d-6292a2cee76f",
+   "id": "8c9d828b-8a1e-43cd-be9d-906a7369e001",
    "name": "Decision Answer",
    "type": "n8n-nodes-base.webhook",
    "typeVersion": 2,
@@ -112,13 +112,13 @@
     0,
     300
    ],
-   "webhookId": "c47b9e36-9af4-45dd-9e2c-b860c24f7120"
+   "webhookId": "0f7e7421-7a36-4240-94ec-81e63a2cd32e"
   },
   {
    "parameters": {
     "jsCode": "const b = $json.body || {}, t = String(b.token || '').replace(/[^a-f0-9]/g, '').slice(0, 32), a = b.action === 'approve' ? 'approved' : 'rejected';\nreturn [{ json: { token: t, status: a } }];"
    },
-   "id": "f5b4b7eb-9c22-4d4c-a652-75bc2a3f98ce",
+   "id": "b73dc83b-aba9-4f00-83fa-a2cce766c6cf",
    "name": "Read Answer",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -133,7 +133,7 @@
     "query": "=update app.decisions set status = '{{ $json.status }}', decided_at = now(), decided_by = 'owner (email link)' where token = '{{ $json.token }}' and length('{{ $json.token }}') = 32 and status = 'pending' and expires_at > now() returning decision_id, kind, title, status, payload",
     "options": {}
    },
-   "id": "68bba0dd-dbbc-4e5b-9281-e2883e8518e2",
+   "id": "7dc0e519-df49-4b0c-9096-e7c04e3397cd",
    "name": "Record Answer",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -163,7 +163,7 @@
      },
      "conditions": [
       {
-       "id": "c58deb20-b32f-4749-9877-413b8d1b8575",
+       "id": "7a15812a-89a1-4090-a821-09fe82260466",
        "leftValue": "={{ $json.status === 'approved' }}",
        "rightValue": "",
        "operator": {
@@ -177,7 +177,7 @@
     },
     "options": {}
    },
-   "id": "c4324282-2874-4616-871a-edeee8545480",
+   "id": "f2ae022b-5ba6-4b9f-a5b9-554b02b076ea",
    "name": "Approved?",
    "type": "n8n-nodes-base.if",
    "typeVersion": 2.3,
@@ -190,7 +190,7 @@
    "parameters": {
     "jsCode": "// What approval actually does, per kind of decision.\nconst d = $json, id = Number(d.decision_id);\nlet sql = 'select 1 as ok', after = 'select 1 as ok';\nif (d.kind === 'price_change') sql = `with x as (select * from jsonb_to_recordset((select payload->'items' from app.decisions where decision_id = ${id})) as r(stock_code text, new_price numeric)),\nu as (update core.products p set list_price = x.new_price from x where p.stock_code = x.stock_code returning p.stock_code) select count(*) as prices_updated from u`;\nif (d.kind === 'pipeline_load') { const run = Number(d.payload?.run_id);\n  sql = `with p as (insert into core.products (stock_code, description, list_price) select distinct on (stock_code) stock_code, 'NEW ITEM ' || stock_code, unit_price from app.staging_lines where run_id = ${run} and line_type = 'product' order by stock_code on conflict do nothing returning 1),\nc as (insert into core.customers (customer_id, country, first_seen) select distinct on (customer_id) customer_id, country, invoice_date from app.staging_lines where run_id = ${run} and customer_id is not null order by customer_id, invoice_date on conflict do nothing returning 1),\nl as (insert into core.invoice_lines (invoice, stock_code, quantity, unit_price, line_amount, invoice_ts, customer_id, country, line_type, invoice_type)\n  select invoice, stock_code, quantity, unit_price, line_amount, invoice_ts, customer_id, country, line_type, invoice_type from app.staging_lines where run_id = ${run} returning 1),\nu as (update app.pipeline_runs set status = 'loaded', decided_at = now() where run_id = ${run} returning 1)\nselect (select count(*) from l) as lines_loaded, (select count(*) from p) as new_products, (select count(*) from c) as new_customers`;\n  after = `select analytics.refresh_daily_kpis(min(invoice_date), max(invoice_date)) as kpi_days_rebuilt from app.staging_lines where run_id = ${run}`; }\nif (d.kind === 'recovery_campaign') sql = `select jsonb_array_length(payload->'customers') as customers_in_campaign, (payload->>'budget')::numeric as budget from app.decisions where decision_id = ${id}`;\nreturn [{ json: { ...d, sql, after, forecast: ['pipeline_load', 'retrain'].includes(d.kind) } }];"
    },
-   "id": "27b516ed-154e-4b40-b22f-cdd1b7427aad",
+   "id": "f2857b3e-be55-4219-bfd8-2894328668b6",
    "name": "Build Action",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -205,7 +205,7 @@
     "query": "={{ $json.sql }}",
     "options": {}
    },
-   "id": "17ed6299-7541-46ec-b5f2-2151f9120873",
+   "id": "6c9856c3-8a2c-4eb7-8541-889b5db3b9cd",
    "name": "Run Action",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -231,7 +231,7 @@
     "query": "={{ $('Build Action').first().json.after }}",
     "options": {}
    },
-   "id": "5af9136f-a816-4d3c-b676-b76a577aaa89",
+   "id": "a1d84196-91aa-45a6-85c0-6db051fead2f",
    "name": "After Action",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -262,7 +262,7 @@
      },
      "conditions": [
       {
-       "id": "8a488bdc-75c9-4c1a-9e78-7d5a0bdbee42",
+       "id": "5a0a6cd7-8623-468b-9206-08032696e540",
        "leftValue": "={{ $('Build Action').first().json.forecast }}",
        "rightValue": "",
        "operator": {
@@ -276,7 +276,7 @@
     },
     "options": {}
    },
-   "id": "b1fe98f9-f0cf-4373-90b7-c9ae46467ab2",
+   "id": "5af53a27-9bba-4b5c-88ad-d3cb449b6d80",
    "name": "Refit Forecast?",
    "type": "n8n-nodes-base.if",
    "typeVersion": 2.3,
@@ -318,7 +318,7 @@
      "waitForSubWorkflow": true
     }
    },
-   "id": "6a02b8a3-8bfe-409b-96ac-30f74e78d7f3",
+   "id": "b022c880-55c7-42df-8164-57d907e2be15",
    "name": "Refit Forecast",
    "type": "n8n-nodes-base.executeWorkflow",
    "typeVersion": 1.3,
@@ -332,7 +332,7 @@
    "parameters": {
     "jsCode": "const lit = v => v === null || v === undefined ? 'null' : '$T$' + String(v).replace(/\\$/g, '＄') + '$T$';\nconst jlit = v => lit(JSON.stringify(v ?? null)) + '::jsonb';\n\nconst d = $('Build Action').first().json, run = $('Run Action').first().json, after = $('After Action').first().json;\nconst failed = !!(run.error || after.error);\nconst result = { ...run, ...after, ...(failed ? { error: String(run.error?.message || run.error || after.error?.message || after.error) } : {}) };\ndelete result.ok;\nreturn [{ json: { failed, result, sql: `with u as (update app.decisions set status = ${lit(failed ? 'failed' : 'executed')}, executed_at = now(), result = ${jlit(result)} where decision_id = ${Number(d.decision_id)} returning decision_id)\ninsert into app.audit_log (actor, action, detail) select 'owner', ${lit(failed ? 'decision_failed' : 'decision_executed')}, jsonb_build_object('decision_id', decision_id, 'kind', ${lit(d.kind)}) from u` } }];"
    },
-   "id": "e208a734-9c4e-43ee-804a-f1109c6904fc",
+   "id": "b4618147-ad6e-4c9f-8843-3ee98b0194f6",
    "name": "Execution Result",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -347,7 +347,7 @@
     "query": "={{ $json.sql }}",
     "options": {}
    },
-   "id": "dc3cc929-0d98-450f-8e68-776fbc708920",
+   "id": "f75ffcde-b3c5-4c2d-966a-bf76fcd9bdf2",
    "name": "Save Execution",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -370,7 +370,7 @@
    "parameters": {
     "jsCode": "const esc = s => String(s ?? '').replace(/[&<>\"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\nconst page = (title, body) => `<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Basira · ${esc(title)}</title>\n<style>body{margin:0;background:#f4efe3;font:15px/1.55 \"Segoe UI\",Arial,sans-serif;color:#1d2433}main{max-width:720px;margin:32px auto;background:#fff;border-radius:14px;overflow:hidden;box-shadow:0 8px 30px #0f2a2e22}\nheader{background:#0f2a2e;color:#f4efe3;padding:22px 26px}header small{color:#e7b65b;letter-spacing:2px}h1{margin:6px 0 0;font-size:22px}section{padding:22px 26px}\ntable{border-collapse:collapse;width:100%;font-size:13px}th{text-align:left;border-bottom:2px solid #0f2a2e;padding:6px}td{border-bottom:1px solid #eee;padding:6px}\n.b{display:inline-block;border:0;border-radius:8px;padding:11px 18px;font-size:15px;cursor:pointer;margin-right:8px}.ok{background:#0f2a2e;color:#f4efe3}.no{background:#efe7d6;color:#7a2e1d}\n.tag{display:inline-block;padding:2px 10px;border-radius:20px;background:#efe7d6;font-size:12px}</style></head><body><main><header><small>BASIRA · بصيرة</small><h1>${esc(title)}</h1></header><section>${body}</section></main></body></html>`;\n\nconst r = $('Execution Result').first().json, d = $('Build Action').first().json;\nconst body = r.failed ? `<p>The decision was approved, but running it failed:</p><pre>${esc(r.result.error)}</pre>` : `<p>Approved and done.</p><table>${Object.entries(r.result).map(([k, v]) => `<tr><td>${esc(k.replace(/_/g, ' '))}</td><td>${esc(v)}</td></tr>`).join('')}</table><p>Basira will measure the outcome in two weeks.</p>`;\nreturn [{ json: { html: page(d.title, body) } }];"
    },
-   "id": "aa82c323-cd90-4dd7-85dd-a0d5bbe86951",
+   "id": "3796afee-af76-436d-b843-283df43e4af3",
    "name": "Done Page",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -398,7 +398,7 @@
      }
     }
    },
-   "id": "790a7fe7-5e1c-4d47-817a-7a9ab86067ef",
+   "id": "28f8f6c1-33f8-4100-a986-7b7b9856c933",
    "name": "Show Done",
    "type": "n8n-nodes-base.respondToWebhook",
    "typeVersion": 1.1,
@@ -411,7 +411,7 @@
    "parameters": {
     "jsCode": "const esc = s => String(s ?? '').replace(/[&<>\"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\nconst page = (title, body) => `<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Basira · ${esc(title)}</title>\n<style>body{margin:0;background:#f4efe3;font:15px/1.55 \"Segoe UI\",Arial,sans-serif;color:#1d2433}main{max-width:720px;margin:32px auto;background:#fff;border-radius:14px;overflow:hidden;box-shadow:0 8px 30px #0f2a2e22}\nheader{background:#0f2a2e;color:#f4efe3;padding:22px 26px}header small{color:#e7b65b;letter-spacing:2px}h1{margin:6px 0 0;font-size:22px}section{padding:22px 26px}\ntable{border-collapse:collapse;width:100%;font-size:13px}th{text-align:left;border-bottom:2px solid #0f2a2e;padding:6px}td{border-bottom:1px solid #eee;padding:6px}\n.b{display:inline-block;border:0;border-radius:8px;padding:11px 18px;font-size:15px;cursor:pointer;margin-right:8px}.ok{background:#0f2a2e;color:#f4efe3}.no{background:#efe7d6;color:#7a2e1d}\n.tag{display:inline-block;padding:2px 10px;border-radius:20px;background:#efe7d6;font-size:12px}</style></head><body><main><header><small>BASIRA · بصيرة</small><h1>${esc(title)}</h1></header><section>${body}</section></main></body></html>`;\n\nconst d = $json;\nif (!d.decision_id) return [{ json: { html: page('Nothing changed', '<p>This decision was already answered, has expired, or the link is not valid.</p>') } }];\nreturn [{ json: { html: page(d.title, '<p>Rejected. Nothing was changed.</p>'), audit: true } }];"
    },
-   "id": "4a14f9c6-91fa-403c-bd7a-f212fcd1ce5a",
+   "id": "1eb2c4ca-d8c0-4dd5-be1b-45db318b7257",
    "name": "Not Approved Page",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -426,7 +426,7 @@
     "query": "=insert into app.audit_log (actor, action, detail) select 'owner', 'decision_rejected', jsonb_build_object('decision_id', {{ Number($('Record Answer').first().json.decision_id) || 0 }}) where {{ Number($('Record Answer').first().json.decision_id) || 0 }} > 0",
     "options": {}
    },
-   "id": "9a074bef-daa6-4236-916d-9c75c2485bb0",
+   "id": "720be89d-a5c5-4593-bb2d-6affd2f35fc7",
    "name": "Log Rejection",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -450,7 +450,7 @@
    "parameters": {
     "jsCode": "return [$('Not Approved Page').first()];"
    },
-   "id": "12dd00ef-9a5b-469c-a0c2-dce4238d22d9",
+   "id": "5a4d3824-ab4e-4569-852d-c438affaa47c",
    "name": "Rejection Out",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -478,7 +478,7 @@
      }
     }
    },
-   "id": "096b9151-d0e0-4206-9398-bf5124a07e4e",
+   "id": "42e0df64-0dc8-4d72-9cea-aa92a2bdfba8",
    "name": "Show Not Approved",
    "type": "n8n-nodes-base.respondToWebhook",
    "typeVersion": 1.1,
@@ -498,7 +498,7 @@
      ]
     }
    },
-   "id": "10d6c330-28a0-4d23-b43a-8e6165ae1289",
+   "id": "2108d80a-e8a7-4428-a9fe-d236e10f6877",
    "name": "Every Hour",
    "type": "n8n-nodes-base.scheduleTrigger",
    "typeVersion": 1.3,
@@ -513,7 +513,7 @@
     "query": "with e as (update app.decisions set status = 'expired' where status = 'pending' and expires_at < now() returning decision_id, kind) insert into app.audit_log (actor, action, detail) select 'basira', 'decision_expired', jsonb_build_object('decision_id', decision_id, 'kind', kind) from e",
     "options": {}
    },
-   "id": "670626cf-787f-4540-8d97-42d289b3b055",
+   "id": "e443c652-ca29-4e70-8e06-ad66dc931cee",
    "name": "Expire Old Decisions",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
