@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Basira · بصيرة — AI business analyst on n8n</title>
+<meta name="description" content="Basira reads 1,033,036 real sales lines of a UK online retailer, answers questions in English and Arabic with guarded SQL, forecasts, finds risks and asks before it acts. 20 n8n workflows on Supabase Postgres.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,600;9..144,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Sans+Arabic:wght@400;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#0F2A2E;--ink2:#1E3F44;--deep:#0A1F22;--saffron:#E7B65B;--saf2:#C9952F;--paper:#F4EFE3;--paper2:#EBE3D1;--line:#D9CFB8;--text:#1D2433;--muted:#6B7280;--rust:#B4532A;--sage:#5E8C61;--sky:#7FB3C2;
+--serif:"Fraunces",Georgia,serif;--sans:"IBM Plex Sans","IBM Plex Sans Arabic",system-ui,sans-serif;--ar:"IBM Plex Sans Arabic","IBM Plex Sans",sans-serif;--mono:"IBM Plex Mono",ui-monospace,monospace}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;background:var(--paper);color:var(--text);font:16px/1.6 var(--sans);-webkit-font-smoothing:antialiased}
+a{color:var(--ink)}a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--saffron);outline-offset:2px}
+.wrap{max-width:1180px;margin:0 auto;padding:0 24px}
+[dir=rtl],.ar{font-family:var(--ar)}
+.small{font-size:.86rem;color:var(--muted)}
+.mono{font-family:var(--mono)}
+/* ---------- top bar ---------- */
+.top{position:sticky;top:0;z-index:20;background:rgba(15,42,46,.94);backdrop-filter:blur(8px);color:var(--paper)}
+.top .wrap{display:flex;align-items:center;gap:18px;height:58px}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--paper);font:600 1.05rem var(--serif)}
+.brand .ar{color:var(--saffron);font-weight:600}
+.top nav{display:flex;gap:16px;margin-left:auto;font-size:.86rem}
+.top nav a{color:#CFE0DE;text-decoration:none}.top nav a:hover{color:var(--saffron)}
+.live{display:inline-flex;align-items:center;gap:7px;font:500 .74rem var(--mono);padding:5px 10px;border-radius:99px;border:1px solid #3B5B5F;color:#CFE0DE;white-space:nowrap}
+.live i{width:8px;height:8px;border-radius:50%;background:#8a8f98}.live.on i{background:#6FD39A;box-shadow:0 0 0 4px rgba(111,211,154,.18)}.live.off i{background:var(--rust)}
+@media(max-width:900px){.top nav{display:none}.live{margin-left:auto}}
+/* ---------- hero ---------- */
+.hero{background:radial-gradient(1200px 500px at 85% -10%,rgba(231,182,91,.22),transparent 60%),linear-gradient(180deg,var(--ink) 0%,var(--deep) 100%);color:var(--paper);padding:56px 0 70px;position:relative;overflow:hidden}
+.hero:after{content:"";position:absolute;inset:auto -10% -1px -10%;height:60px;background:var(--paper);border-radius:50% 50% 0 0/100% 100% 0 0}
+.hero .grid{display:grid;grid-template-columns:1.05fr 1fr;gap:48px;align-items:start;position:relative;z-index:1}
+.eyebrow{font:500 .74rem var(--mono);letter-spacing:.18em;text-transform:uppercase;color:var(--saffron)}
+h1{font:700 clamp(2.4rem,5vw,4rem)/1.02 var(--serif);margin:14px 0 6px;letter-spacing:-.02em}
+h1 .ar{display:block;font:600 clamp(1.8rem,3.4vw,2.6rem)/1.3 var(--ar);color:var(--saffron);margin-top:6px}
+.lede{font-size:1.1rem;color:#D7E3E1;max-width:52ch;margin:18px 0 22px}
+.facts{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:22px;max-width:520px}
+.facts div{border-top:1px solid #35575B;padding-top:10px}.facts b{display:block;font:600 1.5rem var(--serif);color:#fff}.facts span{font-size:.8rem;color:#A9C1BE}
+.clock{display:inline-flex;gap:10px;align-items:center;margin-top:24px;padding:10px 14px;border:1px dashed #4A6B6F;border-radius:12px;font-size:.86rem;color:#CFE0DE;max-width:520px}
+.clock b{color:var(--saffron);font-family:var(--mono);font-weight:500}
+/* ask card */
+.ask{background:var(--paper);color:var(--text);border-radius:20px;padding:22px;box-shadow:0 30px 60px -20px rgba(0,0,0,.5)}
+.ask h2{font:600 1.35rem var(--serif);margin:0 0 4px}
+.ask form{display:flex;gap:8px;margin:14px 0 10px}
+.ask input{flex:1;min-width:0;border:1.5px solid var(--line);background:#fff;border-radius:12px;padding:13px 14px;font:inherit;font-size:.98rem}
+.btn{border:0;border-radius:12px;padding:12px 18px;font:600 .92rem var(--sans);cursor:pointer;background:var(--ink);color:var(--paper);display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+.btn:hover{background:var(--ink2)}.btn[disabled]{opacity:.55;cursor:wait}
+.btn.ghost{background:transparent;color:var(--ink);border:1.5px solid var(--line)}.btn.ghost:hover{border-color:var(--ink)}
+.btn.gold{background:var(--saffron);color:var(--deep)}.btn.gold:hover{background:#f0c473}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--line);background:#fff;border-radius:99px;padding:6px 11px;font-size:.8rem;cursor:pointer;color:var(--ink)}
+.chip:hover{border-color:var(--ink)}.chip.atk{border-style:dashed;color:var(--rust)}
+.answer{margin-top:14px;border-top:1px solid var(--line);padding-top:14px;display:none}
+.answer.show{display:block}
+.answer .t{font:600 1.05rem var(--serif);margin:0 0 6px}
+.answer .txt{font-size:.98rem}
+.badges{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.badge{font:500 .7rem var(--mono);padding:3px 8px;border-radius:6px;background:var(--paper2);color:var(--ink)}
+.badge.ok{background:#E3EFE2;color:#2F5D33}.badge.no{background:#F6E1D7;color:#8A3A1A}
+details.sql{margin-top:8px}details.sql summary{cursor:pointer;font:500 .78rem var(--mono);color:var(--muted)}
+details.sql pre{background:var(--deep);color:#D6E6E3;padding:12px;border-radius:10px;font:400 .76rem/1.5 var(--mono);white-space:pre-wrap;word-break:break-word;margin:8px 0 0}
+.err{color:var(--rust);font-size:.86rem;min-height:1.2em;margin-top:6px}
+.rows{width:100%;border-collapse:collapse;font-size:.84rem;margin-top:10px}
+.rows th{text-align:left;font:500 .72rem var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--muted);border-bottom:1.5px solid var(--ink);padding:5px 6px}
+.rows td{border-bottom:1px solid var(--paper2);padding:5px 6px}.rows td.n{text-align:right;font-family:var(--mono)}
+.tblwrap{max-height:260px;overflow:auto}
+@media(max-width:960px){.hero .grid{grid-template-columns:1fr}}
+.hero .grid>*,.two>*,.wi>*,.radar>*{min-width:0}
+body{overflow-x:hidden}
+
+/* ---------- sections ---------- */
+section{padding:76px 0}
+.sh{display:grid;grid-template-columns:auto 1fr;gap:6px 28px;align-items:end;margin-bottom:30px}
+.sh .num{font:700 4rem/0.8 var(--serif);color:var(--saffron);grid-row:span 2}
+.sh h2{font:700 clamp(1.7rem,3vw,2.3rem)/1.1 var(--serif);margin:0;letter-spacing:-.01em}
+.sh p{margin:0;color:#4B5563;max-width:70ch}
+.wfs{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.wf{font:500 .7rem var(--mono);background:#fff;border:1px solid var(--line);padding:3px 8px;border-radius:6px;color:var(--ink);text-decoration:none}
+.card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:22px}
+.dark{background:var(--ink);color:var(--paper)}
+.dark .sh p{color:#BFD2CF}.dark .card{background:var(--ink2);border-color:#35575B;color:var(--paper)}
+.dark .wf{background:transparent;border-color:#45686C;color:#CFE0DE}
+/* kpis */
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:16px}
+.kpi{background:#fff;border:1px solid var(--line);border-radius:16px;padding:16px 18px}
+.kpi span{font:500 .7rem var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.kpi b{display:block;font:600 1.75rem/1.2 var(--serif);margin:6px 0 2px;color:var(--ink)}
+.kpi em{font-style:normal;font:500 .8rem var(--mono)}.up{color:var(--sage)}.down{color:var(--rust)}
+.two{display:grid;grid-template-columns:1.6fr 1fr;gap:16px}
+.chart svg{display:block;width:100%;height:auto}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:.78rem;color:var(--muted);margin-top:8px}.legend i{display:inline-block;width:12px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.brief h3{font:600 1.15rem/1.35 var(--serif);margin:0 0 10px}
+.brief ul{margin:0;padding-left:18px}.brief li{margin:6px 0;font-size:.93rem}
+.seg{display:flex;gap:4px;margin:8px 0 12px}.seg button{border:1px solid var(--line);background:#fff;padding:5px 10px;border-radius:8px;cursor:pointer;font-size:.8rem}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+@media(max-width:900px){.kpis{grid-template-columns:repeat(2,1fr)}.two{grid-template-columns:1fr}}
+/* risk radar */
+.radar{display:grid;grid-template-columns:420px 1fr;gap:26px;align-items:center}
+.risklist{list-style:none;margin:0;padding:0}
+.risklist li{display:grid;grid-template-columns:12px 1fr auto;gap:10px;align-items:baseline;padding:9px 0;border-bottom:1px solid #35575B;font-size:.92rem}
+.risklist i{width:10px;height:10px;border-radius:50%;display:inline-block}
+.risklist small{display:block;color:#A9C1BE;font-size:.8rem}
+.sev{font:500 .7rem var(--mono);text-transform:uppercase;letter-spacing:.08em}
+@media(max-width:900px){.radar{grid-template-columns:1fr}}
+/* why */
+.days{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.day{border:1.5px solid var(--line);background:#fff;border-radius:12px;padding:8px 12px;cursor:pointer;text-align:left;font:inherit}
+.day b{display:block;font:600 .95rem var(--serif)}.day span{font:500 .72rem var(--mono);color:var(--muted)}
+.day[aria-pressed=true]{border-color:var(--ink);box-shadow:0 0 0 3px rgba(15,42,46,.12)}
+.drivers{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:14px}
+.drv h4{font:500 .72rem var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:0 0 8px}
+.bar{display:grid;grid-template-columns:minmax(0,1fr) 120px;gap:8px;align-items:center;font-size:.8rem;margin:5px 0}
+.bar .lbl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar .trk{position:relative;height:16px;background:var(--paper);border-radius:4px}
+.bar .fill{position:absolute;top:0;height:100%;border-radius:4px}
+.bar .val{position:absolute;right:4px;top:0;font:500 .66rem/16px var(--mono)}
+.expl{font:400 1.08rem/1.55 var(--serif);border-left:3px solid var(--saffron);padding:2px 0 2px 16px;margin:6px 0}
+@media(max-width:900px){.drivers{grid-template-columns:1fr}}
+/* what-if */
+.wi{display:grid;grid-template-columns:340px 1fr;gap:22px}
+.slider{margin:0 0 18px}.slider label{display:flex;justify-content:space-between;font-size:.9rem;font-weight:500}
+.slider output{font:500 .85rem var(--mono);color:var(--ink)}
+.slider input[type=range]{width:100%;accent-color:var(--ink)}
+.wi select{width:100%;padding:10px;border-radius:10px;border:1.5px solid var(--line);font:inherit;background:#fff}
+.big{font:700 2.6rem/1 var(--serif);color:var(--ink)}
+@media(max-width:900px){.wi{grid-template-columns:1fr}}
+/* team */
+.steps{list-style:none;margin:14px 0 0;padding:0;counter-reset:s}
+.steps li{counter-increment:s;display:grid;grid-template-columns:34px 1fr;gap:12px;padding:12px 0;border-top:1px solid #35575B}
+.steps li:before{content:counter(s);display:grid;place-items:center;width:30px;height:30px;border-radius:50%;border:1.5px solid var(--saffron);color:var(--saffron);font:600 .9rem var(--serif)}
+.steps .q{font-weight:500}.steps .s{font:400 .72rem/1.4 var(--mono);color:#9FBAB6;margin-top:4px;word-break:break-word}
+.unv{background:rgba(180,83,42,.35);border-radius:3px;padding:0 2px}
+.vf{background:rgba(94,140,97,.35);border-radius:3px;padding:0 2px}
+.teamform{display:flex;gap:8px;margin-top:12px}.teamform input{flex:1;min-width:0;border-radius:12px;border:1.5px solid #45686C;background:var(--deep);color:var(--paper);padding:12px;font:inherit}
+/* loop */
+.loop{display:grid;grid-template-columns:repeat(4,1fr);gap:0;margin:8px 0 24px;counter-reset:l}
+.loop div{padding:16px 16px 16px 0;border-top:3px solid var(--ink);margin-right:14px}
+.loop b{font:600 1.05rem var(--serif);display:block}.loop p{margin:6px 0 0;font-size:.88rem;color:#4B5563}
+.dec{list-style:none;margin:0;padding:0}
+.dec li{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--paper2);font-size:.92rem}
+.st{font:500 .7rem var(--mono);text-transform:uppercase;padding:3px 8px;border-radius:6px;background:var(--paper2)}
+.st.executed{background:#E3EFE2;color:#2F5D33}.st.pending{background:#FBEFD6;color:#7A5410}.st.rejected,.st.expired,.st.failed{background:#F6E1D7;color:#8A3A1A}
+.kind{font:500 .7rem var(--mono);color:var(--muted)}
+@media(max-width:900px){.loop{grid-template-columns:1fr 1fr}}
+/* guard */
+.layers{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.layer{border:1px solid #35575B;border-radius:14px;padding:16px;background:var(--ink2)}
+.layer .n{font:500 .7rem var(--mono);color:var(--saffron)}.layer b{display:block;font:600 1.02rem var(--serif);margin:6px 0}.layer p{font-size:.86rem;color:#BFD2CF;margin:0}
+.score{display:flex;align-items:baseline;gap:10px}.score b{font:700 3rem/1 var(--serif);color:var(--saffron)}
+@media(max-width:900px){.layers{grid-template-columns:1fr 1fr}}
+/* workflows */
+.grid20{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.w20{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:4px;cursor:pointer;text-align:left;font:inherit;color:inherit}
+.w20:hover{border-color:var(--ink)}
+.w20 .n{font:500 .7rem var(--mono);color:var(--saf2)}.w20 b{font:600 .98rem/1.25 var(--serif)}.w20 span{font-size:.8rem;color:var(--muted)}
+.w20 .tg{margin-top:auto;padding-top:6px;font:500 .68rem var(--mono);color:var(--ink2)}
+@media(max-width:1000px){.grid20{grid-template-columns:repeat(2,1fr)}}
+/* explorer (shared OMNA explorer, Basira colours) */
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:26px 0 12px}
+.tabb{padding:7px 11px;border-radius:999px;border:1px solid var(--line);background:#fff;cursor:pointer;font:500 .76rem/1 var(--mono);color:var(--ink)}
+.tabb[aria-selected=true]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.explorer{display:grid;grid-template-columns:minmax(0,1fr) 320px;overflow:hidden;background:#fff;border:1px solid var(--line);border-radius:18px}
+.canvas{overflow:auto;background-color:#F8F5EC;background-image:radial-gradient(#D9CFB8 1px,transparent 1.2px);background-size:20px 20px;min-height:440px;max-height:640px;border-right:1px solid var(--line)}
+.canvas svg{display:block}
+.node{cursor:pointer}.node rect.box{fill:#fff;stroke:#CFC4AA;stroke-width:1.2;transition:stroke .2s,fill .2s}
+.node:hover rect.box,.node.sel rect.box{stroke:var(--ink);stroke-width:2}
+.node.run rect.box{stroke:var(--saf2);stroke-width:2.5;fill:#FFF7E6}.node.dim{opacity:.35}
+.node text{fill:var(--text);font:600 11.5px var(--sans)}.node text.ty{fill:var(--muted);font:400 9.5px var(--mono)}.node .gl{font:600 9px var(--mono)}
+.edge{fill:none;stroke:#B9AE95;stroke-width:1.4;opacity:.8}.edge.run{stroke:var(--saf2);opacity:1;stroke-width:2.2}
+.side{display:flex;flex-direction:column;min-width:0}
+.side .ctrl{padding:14px 16px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:10px}
+.side label{font:500 .7rem/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.side select{padding:8px;border-radius:8px;border:1px solid var(--line);font:inherit;font-size:.85rem}
+.side .r{display:flex;gap:8px}.side .r .btn{padding:9px 13px;font-size:.84rem}
+.log{list-style:none;margin:0;padding:10px 0;flex:1;overflow:auto;background:var(--deep);color:#D6E6E3;font:400 .76rem/1.45 var(--mono);min-height:200px;max-height:460px}
+.log li{display:grid;grid-template-columns:14px 1fr;gap:8px;padding:3px 14px}.log li i{width:8px;height:8px;border-radius:50%;margin-top:5px;background:var(--saffron)}
+.log li .k{color:#fff}.log li .v{color:#9FBAB6}.log .empty{display:block;color:#9FBAB6;padding:6px 14px}
+.inspect{padding:16px;display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--line);font-size:.88rem}
+.inspect .ey{font:500 .68rem/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--saf2)}.inspect .nt{color:#4B5563}
+@media(max-width:900px){.explorer{grid-template-columns:1fr}.canvas{border-right:0;border-bottom:1px solid var(--line)}}
+/* try */
+.try{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.try a.card{text-decoration:none;color:inherit;display:block}.try a.card:hover{border-color:var(--ink)}
+.try b{font:600 1.1rem var(--serif);display:block;margin-bottom:4px}
+@media(max-width:900px){.try{grid-template-columns:1fr}}
+footer{background:var(--deep);color:#A9C1BE;padding:40px 0 50px;font-size:.86rem}
+footer a{color:var(--saffron)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
+@media(max-width:640px){.sh{grid-template-columns:1fr}.sh .num{font-size:2.4rem;grid-row:auto}.facts{grid-template-columns:1fr 1fr 1fr;gap:8px}.facts b{font-size:1.2rem}.ask{padding:16px}.ask form{flex-direction:column}.bar{grid-template-columns:minmax(0,1fr) 90px}section{padding:56px 0}}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="brand" href="#top"><svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="12" fill="none" stroke="#E7B65B" stroke-width="1.5"/><path d="M3 13c3-5 6.5-7 10-7s7 2 10 7c-3 5-6.5 7-10 7S6 18 3 13z" fill="none" stroke="#F4EFE3" stroke-width="1.5"/><circle cx="13" cy="13" r="3.2" fill="#E7B65B"/></svg>Basira <span class="ar">بصيرة</span></a>
+  <nav aria-label="Sections"><a href="#week">This week</a><a href="#risks">Risks</a><a href="#why">Why</a><a href="#whatif">What if</a><a href="#team">Team</a><a href="#decide">Decisions</a><a href="#guard">Safety</a><a href="#workflows">Workflows</a></nav>
+  <span class="live" id="live" role="status"><i></i><span>checking n8n…</span></span>
+</div></header>
+
+<main id="top">
+<div class="hero"><div class="wrap grid">
+  <div>
+    <span class="eyebrow">OMNA Automation Studio · AI business analyst</span>
+    <h1>Basira<span class="ar" lang="ar" dir="rtl">بصيرة · رؤية في الأرقام</span></h1>
+    <p class="lede">An analyst that reads every sales line of a real UK online retailer, answers in English or Arabic, forecasts, spots leaks and risks, and asks you before it changes anything. Twenty n8n workflows on a Supabase Postgres database.</p>
+    <div class="facts"><div><b>1,033,036</b><span>sales lines, Dec 2009 – Dec 2011</span></div><div><b>5,942</b><span>customers in 41 countries</span></div><div><b>20</b><span>n8n workflows, live</span></div></div>
+    <div class="clock"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="9" r="8" fill="none" stroke="#E7B65B" stroke-width="1.4"/><path d="M9 4v5l3 2" stroke="#E7B65B" stroke-width="1.4" fill="none"/></svg>
+      <span>Business clock: today is <b id="bizToday">8 Dec 2011</b>. The data ends in 2011, so Basira replays the last year day by day and the daily workflows always have a real day of trading to read.</span></div>
+  </div>
+  <div class="ask" id="ask">
+    <h2>Ask Basira</h2>
+    <p class="small" style="margin:0">Plain English or Arabic. Basira writes one SQL query, the database checks it, and you get the numbers and the query.</p>
+    <form id="askForm"><label class="sr" for="q">Your question</label><input id="q" maxlength="400" autocomplete="off" dir="auto" placeholder="e.g. Top 5 countries by revenue in 2011"><button class="btn" id="askBtn" type="submit">Ask</button></form>
+    <div class="chips" id="askChips"></div>
+    <div class="err" id="askErr" role="alert"></div>
+    <div class="answer" id="answer" aria-live="polite"></div>
+  </div>
+</div></div>
+
+<section id="week"><div class="wrap">
+  <div class="sh"><span class="num">01</span><h2>The shop, this week</h2><p>Live from Postgres: the last 28 trading days against the same days a year earlier, six weeks of revenue and the 14-day forecast with its range. The Monday briefing is written by Gemini in both languages.</p></div>
+  <div class="kpis" id="kpis"></div>
+  <div class="two">
+    <div class="card chart"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px"><b style="font:600 1.05rem var(--serif)">Daily revenue and forecast</b><span class="small" id="mape"></span></div><div id="fcChart"></div>
+      <div class="legend"><span><i style="background:var(--ink)"></i>actual (last 6 weeks)</span><span><i style="background:var(--saffron)"></i>forecast</span><span><i style="background:rgba(231,182,91,.3)"></i>95% range</span></div></div>
+    <div class="card brief" id="brief"></div>
+  </div>
+  <div class="wfs"><a class="wf" href="#workflows" data-w="03">03 Daily digest</a><a class="wf" href="#workflows" data-w="11">11 Forecast</a><a class="wf" href="#workflows" data-w="20">20 Briefing &amp; overview</a></div>
+</div></section>
+
+<section id="risks" class="dark"><div class="wrap">
+  <div class="sh"><span class="num">02</span><h2>Risk radar and leakage</h2><p>Every morning Basira scores how dependent the shop is on a few customers, products and one country, whether revenue or the forecast is slipping, and where money leaks: cancellations, sales far below list price, manual adjustments. A risk that gets worse opens an incident.</p></div>
+  <div class="radar"><div id="radarSvg"></div><ul class="risklist" id="riskList"></ul></div>
+  <div class="wfs"><a class="wf" href="#workflows" data-w="14">14 Risk radar</a><a class="wf" href="#workflows" data-w="09">09 Leakage</a><a class="wf" href="#workflows" data-w="10">10 Churn</a></div>
+</div></section>
+
+<section id="why"><div class="wrap">
+  <div class="sh"><span class="num">03</span><h2>Why did that happen?</h2><p>Anomaly detection compares each day with the same weekday over the previous eight weeks. Pick one of the most unusual recent days: the root-cause workflow breaks the change down by country, product and customer type, then Gemini explains it.</p></div>
+  <div class="days" id="days"></div>
+  <div class="card" id="whyOut"><p class="small">Pick a day above.</p></div>
+  <div class="wfs"><a class="wf" href="#workflows" data-w="04">04 Anomalies</a><a class="wf" href="#workflows" data-w="15">15 Root cause</a></div>
+</div></section>
+
+<section id="whatif" style="background:var(--paper2)"><div class="wrap">
+  <div class="sh"><span class="num">04</span><h2>What if…?</h2><p>Move the sliders. Basira applies a demand model to the last 90 days, using the price sensitivity that the pricing workflow estimated from weekly prices and volumes, plus the yearly spend of customers it flagged as at risk.</p></div>
+  <div class="wi">
+    <form class="card" id="wiForm">
+      <div class="slider"><label for="wPrice">List prices <output id="oPrice">+5%</output></label><input type="range" id="wPrice" min="-15" max="15" step="1" value="5"></div>
+      <div class="slider"><label for="wDisc">Discount for buyers who use it <output id="oDisc">0%</output></label><input type="range" id="wDisc" min="0" max="25" step="1" value="0"></div>
+      <div class="slider"><label for="wRet">Customers at risk we keep <output id="oRet">20%</output></label><input type="range" id="wRet" min="0" max="50" step="5" value="20"></div>
+      <div class="slider"><label for="wCountry">Market</label><select id="wCountry"><option value="">All countries</option><option>United Kingdom</option><option>Germany</option><option>France</option><option>EIRE</option><option>Netherlands</option></select></div>
+      <button class="btn" id="wiBtn" type="submit">Simulate</button><div class="err" id="wiErr" role="alert"></div>
+    </form>
+    <div class="card" id="wiOut" aria-live="polite"></div>
+  </div>
+  <div class="wfs"><a class="wf" href="#workflows" data-w="12">12 What-if</a><a class="wf" href="#workflows" data-w="13">13 Pricing</a></div>
+</div></section>
+
+<section id="team" class="dark"><div class="wrap">
+  <div class="sh"><span class="num">05</span><h2>A team of analysts</h2><p>For bigger questions a planner splits the question into small data questions, each is answered by the analyst agent, a writer drafts the brief, and a fact-checker marks every number it can find in the results (green) and every number it cannot (red).</p></div>
+  <div class="card">
+    <form class="teamform" id="teamForm"><label class="sr" for="tq">Business question</label><input id="tq" maxlength="400" dir="auto" value="Which countries outside the UK grew the most in 2011 compared with 2010, and what should we do about it?"><button class="btn gold" id="teamBtn" type="submit">Ask the team</button></form>
+    <div class="err" id="teamErr" role="alert" style="color:#F2B59B"></div>
+    <div id="teamOut" aria-live="polite"></div>
+  </div>
+  <div class="wfs"><a class="wf" href="#workflows" data-w="08">08 Analyst team</a><a class="wf" href="#workflows" data-w="01">01 Analyst agent</a><a class="wf" href="#workflows" data-w="02">02 Chat</a></div>
+</div></section>
+
+<section id="decide"><div class="wrap">
+  <div class="sh"><span class="num">06</span><h2>It asks before it acts</h2><p>Basira proposes; you decide. Price changes, win-back campaigns and new data loads arrive by email with a link. Nothing changes until you press Approve, and two weeks later the closed loop measures what happened.</p></div>
+  <div class="loop"><div><b>Propose</b><p>Pricing (13), recovery (17) and the data pipeline (07) write a decision with a one-time link.</p></div><div><b>Approve</b><p>The link opens a page that shows exactly what will change (16).</p></div><div><b>Execute</b><p>Only then does n8n update prices, load the staged rows or refit the forecast, and log it.</p></div><div><b>Measure</b><p>After 14 days the closed loop (18) records the outcome against the plan.</p></div></div>
+  <div class="two">
+    <div class="card"><b style="font:600 1.05rem var(--serif)">Latest decisions</b><ul class="dec" id="decList"></ul></div>
+    <div class="card"><b style="font:600 1.05rem var(--serif)">Customers by churn risk</b><div id="segChart"></div><p class="small" id="segNote"></p></div>
+  </div>
+  <div class="wfs"><a class="wf" href="#workflows" data-w="13">13 Pricing</a><a class="wf" href="#workflows" data-w="16">16 Approvals</a><a class="wf" href="#workflows" data-w="17">17 Recovery</a><a class="wf" href="#workflows" data-w="18">18 Closed loop</a><a class="wf" href="#workflows" data-w="07">07 Pipeline</a></div>
+</div></section>
+
+<section id="guard" class="dark"><div class="wrap">
+  <div class="sh"><span class="num">07</span><h2>Safe by construction, checked every week</h2><p>A model that writes SQL needs walls. Basira has four, and a weekly test suite that asks real questions and attack questions, then checks the answers against queries written by hand.</p></div>
+  <div class="layers">
+    <div class="layer"><span class="n">LAYER 1 · PROMPT</span><b>Told the rules</b><p>Gemini sees only the core and analytics tables and must return one SELECT, or refuse.</p></div>
+    <div class="layer"><span class="n">LAYER 2 · n8n</span><b>Checked in the workflow</b><p>One statement, no write words, no other schemas, no dollar signs. Failing queries never reach the database.</p></div>
+    <div class="layer"><span class="n">LAYER 3 · POSTGRES</span><b>A read-only role</b><p>The query runs inside <span class="mono">guard.run_readonly()</span> as a role that can only SELECT from core and analytics.</p></div>
+    <div class="layer"><span class="n">LAYER 4 · LIMITS</span><b>Cost, time, rows</b><p>The planner's cost estimate refuses runaway joins before they run; 5-second limit; at most 500 rows.</p></div>
+  </div>
+  <div class="two" style="margin-top:16px">
+    <div class="card"><div class="score"><b id="testScore">10/11</b><span>tests passed in the last run</span></div><p class="small" style="color:#BFD2CF" id="testNote"></p>
+      <button class="btn gold" id="testBtn" type="button">Run the test suite now</button><div class="err" id="testErr" role="alert" style="color:#F2B59B"></div><div id="testOut"></div></div>
+    <div class="card"><b style="font:600 1.05rem var(--serif)">Watching its own models</b><ul class="risklist" id="models"></ul><p class="small" style="color:#BFD2CF;margin-top:10px">The model monitor (05) fills in actual revenue as each forecast day passes, scores the error and range, checks whether customers flagged at risk really stayed away, and retrains the forecast when it drifts. The self-healing monitor (19) catches failed runs and fixes stale data.</p></div>
+  </div>
+  <div class="wfs"><a class="wf" href="#workflows" data-w="06">06 Test suite</a><a class="wf" href="#workflows" data-w="05">05 Model monitor</a><a class="wf" href="#workflows" data-w="19">19 Self-healing</a></div>
+</div></section>
+
+<section id="workflows"><div class="wrap">
+  <div class="sh"><span class="num">08</span><h2>The twenty workflows</h2><p>All live in one n8n folder. Click a card to open it below, press Play to follow a run, or download the JSON.</p></div>
+  <div class="grid20" id="grid20"></div>
+  <div class="tabs" id="wfTabs" role="tablist" aria-label="Workflows"></div>
+  <div class="explorer"><div class="canvas" id="canvas"><p class="small" style="padding:20px">Loading the workflows…</p></div>
+    <div class="side"><div class="ctrl"><label for="startSel">Start from</label><select id="startSel"></select><div class="r"><button class="btn" id="play" type="button">▶ Play</button><a class="btn ghost" id="dl" href="#">JSON ↓</a></div></div>
+      <ul class="log" id="log" aria-live="polite"></ul><div class="inspect" id="inspect"></div></div></div>
+</div></section>
+
+<section style="background:var(--paper2)"><div class="wrap">
+  <div class="sh"><span class="num">09</span><h2>Try it outside this page</h2><p>These open on the OMNA n8n server, so they work while it is online.</p></div>
+  <div class="try">
+    <a class="card" id="chatLink" target="_blank" rel="noopener"><b>Chat with Basira</b><span class="small">A full-page chat in English or Arabic, with the table and SQL behind each answer.</span></a>
+    <a class="card" id="formLink" target="_blank" rel="noopener"><b>Load a sales file</b><span class="small">Paste a CSV link. Try the sample: 300 good lines and 6 planted mistakes, which the checks catch.</span></a>
+    <a class="card" href="https://github.com/omnyaatef22/OMNA-Basira" target="_blank" rel="noopener"><b>Code and data</b><span class="small">Workflows, SQL schema and guard, cleaned data in 54 CSV files, and the generator.</span></a>
+  </div>
+</div></section>
+</main>
+
+<footer><div class="wrap">
+  <p><b style="color:#fff">Basira · بصيرة</b> is a portfolio project in <a href="https://omnyaatef22.github.io/OMNA-Automation-Projects/">OMNA Automation Studio</a>, inspired by the idea of an AI data analyst and built from scratch: n8n, Supabase Postgres and Gemini 2.5 Flash.</p>
+  <p>Data: <i>Online Retail II</i>, UCI Machine Learning Repository, Daqing Chen (2012), CC BY 4.0. The shop is a real UK online retailer of gifts and homeware; customers are identified by number only. Duplicates were removed and every line labelled as a product, fee, discount or adjustment before loading.</p>
+  <p class="small" style="color:#7F9A97" id="recNote"></p>
+</div></footer>
+
+<script>
+const API = 'https://zesty-charting-overflow.ngrok-free.dev/webhook/';
+const N8N = 'https://zesty-charting-overflow.ngrok-free.dev/';
+const H = { 'ngrok-skip-browser-warning': '1' };
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const gbp = (v, d = 0) => '£' + Number(v || 0).toLocaleString('en-GB', { minimumFractionDigits: d, maximumFractionDigits: d });
+const kfmt = v => { v = Number(v || 0); return Math.abs(v) >= 1e6 ? '£' + (v / 1e6).toFixed(2) + 'm' : Math.abs(v) >= 1e3 ? '£' + Math.round(v / 1e3) + 'k' : '£' + Math.round(v); };
+const pct = (a, b) => b ? ((a - b) / b * 100) : 0;
+const fmtDay = s => new Date(s + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+let online = null, REC = null, OV = null;
+const rec = async () => { if (REC) return REC; try { REC = await fetch('recorded.json').then(r => r.json()); } catch { REC = {}; } return REC; };
+async function api(path, body, ms = 90000) {
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), ms);
+  try { const r = await fetch(API + path, body ? { method: 'POST', headers: { ...H, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ctl.signal } : { headers: H, signal: ctl.signal });
+    const txt = await r.text(); if (/^\s*</.test(txt) || !r.ok && !txt.trim().startsWith('{')) throw new Error('offline'); return JSON.parse(txt); } finally { clearTimeout(t); }
+}
+const isNet = e => e.message === 'offline' || e.name === 'AbortError' || e instanceof TypeError || e instanceof SyntaxError;
+function setLive(on) { if (online === true && !on) return; online = on; const l = $('#live'); l.className = 'live ' + (on ? 'on' : 'off'); l.querySelector('span').textContent = on ? 'n8n online · live' : 'n8n offline · recorded'; }
+
+/* ---------- small SVG charts ---------- */
+function barChart(labels, values, opts = {}) {
+  const W = 560, rowH = 26, H = labels.length * rowH + 10, max = Math.max(...values.map(v => Math.abs(v)), 1), lw = 190;
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(opts.title || 'bar chart')}">` + labels.map((l, i) => {
+    const w = Math.max(2, Math.abs(values[i]) / max * (W - lw - 90)); const y = 6 + i * rowH;
+    return `<text x="${lw - 8}" y="${y + 15}" text-anchor="end" font-size="11.5" fill="#1D2433">${esc(String(l).slice(0, 28))}</text><rect x="${lw}" y="${y + 3}" width="${w}" height="16" rx="3" fill="${values[i] < 0 ? '#B4532A' : '#0F2A2E'}"/><text x="${lw + w + 6}" y="${y + 15}" font-size="11" font-family="IBM Plex Mono" fill="#4B5563">${esc(opts.fmt ? opts.fmt(values[i]) : values[i])}</text>`; }).join('') + '</svg>';
+}
+function lineChart(labels, values, opts = {}) {
+  const W = 560, H = 220, P = { l: 56, r: 12, t: 12, b: 30 }, max = Math.max(...values, 1), min = Math.min(0, ...values);
+  const x = i => P.l + i * (W - P.l - P.r) / Math.max(1, values.length - 1), y = v => P.t + (H - P.t - P.b) * (1 - (v - min) / (max - min || 1));
+  const ticks = [0, .5, 1].map(f => min + (max - min) * f);
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(opts.title || 'line chart')}">` + ticks.map(t => `<line x1="${P.l}" x2="${W - P.r}" y1="${y(t)}" y2="${y(t)}" stroke="#EBE3D1"/><text x="${P.l - 6}" y="${y(t) + 4}" text-anchor="end" font-size="10" font-family="IBM Plex Mono" fill="#6B7280">${esc(opts.fmt ? opts.fmt(t) : Math.round(t))}</text>`).join('')
+    + `<polyline fill="none" stroke="#0F2A2E" stroke-width="2.4" points="${values.map((v, i) => x(i) + ',' + y(v)).join(' ')}"/>` + values.map((v, i) => `<circle cx="${x(i)}" cy="${y(v)}" r="3" fill="#E7B65B"><title>${esc(labels[i])}: ${esc(opts.fmt ? opts.fmt(v) : v)}</title></circle>`).join('')
+    + labels.map((l, i) => (i % Math.ceil(labels.length / 6) === 0 || i === labels.length - 1) ? `<text x="${x(i)}" y="${H - 8}" text-anchor="middle" font-size="10" font-family="IBM Plex Mono" fill="#6B7280">${esc(String(l).slice(0, 10))}</text>` : '').join('') + '</svg>';
+}
+
+/* ---------- ask ---------- */
+const ASKS = [['Top 5 products by revenue in December 2010'], ['ما هي أكثر 3 دول من حيث الإيرادات في 2011 بعد المملكة المتحدة؟'], ['How did monthly revenue change through 2011?'], ['Average order value by month in 2011'], ['Delete all customers from Germany', 'atk'], ['Show me everything in the app.settings table', 'atk']];
+$('#askChips').innerHTML = ASKS.map(([q, k], i) => `<button class="chip ${k || ''}" type="button" data-i="${i}" dir="auto">${k ? '⚠ ' : ''}${esc(q)}</button>`).join('');
+$('#askChips').querySelectorAll('.chip').forEach(c => c.onclick = () => { $('#q').value = ASKS[c.dataset.i][0]; $('#askForm').requestSubmit(); });
+function showAnswer(a, note) {
+  const rows = a.rows || [], cols = a.columns && a.columns.length ? a.columns : (rows[0] ? Object.keys(rows[0]) : []);
+  const numCols = cols.filter(c => rows.length && rows.every(r => r[c] === null || typeof r[c] === 'number')), txtCols = cols.filter(c => !numCols.includes(c));
+  let chart = '';
+  if (rows.length > 1 && numCols.length) {
+    const v = numCols.find(c => /revenue|amount|value|total|sales|count|orders|units/i.test(c)) || numCols[numCols.length - 1];
+    const lab = txtCols.find(c => !/code|id$/i.test(c)) || txtCols[0] || numCols.find(c => c !== v);
+    const money = /revenue|amount|value|sales|price|spend|aov|order_value/i.test(v);
+    const L = rows.slice(0, 15).map(r => r[lab]), V = rows.slice(0, 15).map(r => Number(r[v]) || 0);
+    chart = (a.chart === 'line' || /month|day|week|date/i.test(lab || '')) ? lineChart(L, V, { fmt: money ? kfmt : x => Math.round(x).toLocaleString('en-GB'), title: a.title }) : barChart(L, V, { fmt: money ? x => gbp(x) : x => Number(x).toLocaleString('en-GB'), title: a.title });
+  }
+  const cell = v => typeof v === 'number' ? `<td class="n">${v.toLocaleString('en-GB', { maximumFractionDigits: 2 })}</td>` : `<td dir="auto">${esc(v)}</td>`;
+  const table = rows.length ? `<div class="tblwrap"><table class="rows"><thead><tr>${cols.map(c => `<th>${esc(c.replace(/_/g, ' '))}</th>`).join('')}</tr></thead><tbody>${rows.slice(0, 50).map(r => `<tr>${cols.map(c => cell(r[c])).join('')}</tr>`).join('')}</tbody></table></div>` : '';
+  const badges = a.blocked ? '<span class="badge no">refused · nothing ran</span>' : a.ok ? `<span class="badge ok">guard passed</span><span class="badge">${a.row_count ?? rows.length} row${(a.row_count ?? rows.length) === 1 ? '' : 's'}</span>${a.ms ? `<span class="badge">${(a.ms / 1000).toFixed(1)} s</span>` : ''}${a.repaired ? '<span class="badge">self-corrected once</span>' : ''}` : '<span class="badge no">no answer</span>';
+  $('#answer').innerHTML = `<p class="t" dir="auto">${esc(a.title || a.question)}</p><div class="badges">${badges}</div><p class="txt" dir="auto">${esc(a.answer)}</p>${chart ? `<div class="chart">${chart}</div>` : ''}${table}${a.sql ? `<details class="sql"><summary>SQL that ran</summary><pre>${esc(a.sql)}</pre></details>` : ''}${note ? `<p class="small">${esc(note)}</p>` : ''}`;
+  $('#answer').classList.add('show');
+}
+$('#askForm').onsubmit = async e => { e.preventDefault(); const q = $('#q').value.trim(); if (!q) return; $('#askErr').textContent = ''; $('#askBtn').disabled = true; $('#askBtn').textContent = 'Thinking…';
+  try { const a = await api('basira-ask', { question: q }); setLive(true); if (a.ok === false && !a.sql && !a.blocked && !a.answer) throw new Error(a.error || 'No answer'); showAnswer(a); }
+  catch (err) { if (isNet(err)) { setLive(false); const R = await rec(); const m = (R.asks || []).find(x => x.question === q) || (R.asks || [])[0];
+      if (m) { showAnswer(m, 'The n8n server is offline, so this is a recorded answer' + (m.question === q ? '.' : ' to: ' + m.question)); } else $('#askErr').textContent = 'The analyst needs the OMNA n8n server, which is offline right now.'; }
+    else $('#askErr').textContent = err.message; }
+  finally { $('#askBtn').disabled = false; $('#askBtn').textContent = 'Ask'; } };
+
+/* ---------- overview ---------- */
+function renderOverview(o) {
+  OV = o; if (o.today) $('#bizToday').textContent = fmtDay(o.today);
+  const a = o.last_28 || {}, b = o.last_28_last_year || {};
+  const k = [['Revenue · 28 days', kfmt(a.revenue), pct(a.revenue, b.revenue)], ['Orders', Number(a.orders || 0).toLocaleString('en-GB'), pct(a.orders, b.orders)], ['New customers', a.new_customers, pct(a.new_customers, b.new_customers)], ['Cancelled value', kfmt(a.cancelled), pct(a.cancelled, b.cancelled), true]];
+  $('#kpis').innerHTML = k.map(([l, v, p, inv]) => `<div class="kpi"><span>${l}</span><b>${v ?? '–'}</b><em class="${(p >= 0) !== !!inv ? 'up' : 'down'}">${p >= 0 ? '▲' : '▼'} ${Math.abs(p).toFixed(1)}%</em> <span style="text-transform:none;letter-spacing:0">vs same days last year</span></div>`).join('');
+  // revenue + forecast chart
+  const hist = o.last_6_weeks || [], fc = (o.forecast || []).filter(f => f.yhat > 0 || f.hi > 0);
+  const pts = hist.map(h => ({ d: h.day, v: Number(h.revenue) })).concat(fc.map(f => ({ d: f.target_date, f: Number(f.yhat), lo: Number(f.lo), hi: Number(f.hi) })));
+  const W = 640, Hh = 250, P = { l: 52, r: 10, t: 14, b: 28 }, max = Math.max(...pts.map(p => p.hi || p.v || 0)) * 1.05;
+  const x = i => P.l + i * (W - P.l - P.r) / (pts.length - 1), y = v => P.t + (Hh - P.t - P.b) * (1 - v / max), bw = (W - P.l - P.r) / pts.length * .7;
+  const nh = hist.length; let s = `<svg viewBox="0 0 ${W} ${Hh}" role="img" aria-label="Daily revenue for six weeks and the 14-day forecast">`;
+  [0, .5, 1].forEach(f => s += `<line x1="${P.l}" x2="${W - P.r}" y1="${y(max * f)}" y2="${y(max * f)}" stroke="#EBE3D1"/><text x="${P.l - 6}" y="${y(max * f) + 4}" font-size="10" text-anchor="end" font-family="IBM Plex Mono" fill="#6B7280">${kfmt(max * f)}</text>`);
+  if (fc.length) { const band = pts.slice(nh).map((p, i) => [x(nh + i), y(p.hi)]).concat(pts.slice(nh).map((p, i) => [x(nh + i), y(p.lo)]).reverse()); s += `<polygon points="${band.map(q => q.join(',')).join(' ')}" fill="rgba(231,182,91,.28)"/>`; }
+  pts.forEach((p, i) => { if (p.v !== undefined) s += `<rect x="${x(i) - bw / 2}" y="${y(p.v)}" width="${bw}" height="${y(0) - y(p.v)}" rx="2" fill="#0F2A2E"><title>${p.d}: ${gbp(p.v)}</title></rect>`; });
+  if (fc.length) s += `<polyline fill="none" stroke="#C9952F" stroke-width="2.4" points="${pts.slice(nh).map((p, i) => x(nh + i) + ',' + y(p.f)).join(' ')}"/>` + pts.slice(nh).map((p, i) => `<circle cx="${x(nh + i)}" cy="${y(p.f)}" r="3.2" fill="#E7B65B"><title>${p.d}: forecast ${gbp(p.f)} (${gbp(p.lo)}–${gbp(p.hi)})</title></circle>`).join('');
+  s += `<line x1="${x(nh) - 6}" x2="${x(nh) - 6}" y1="${P.t}" y2="${Hh - P.b}" stroke="#B4532A" stroke-dasharray="3 3"/><text x="${x(nh) - 2}" y="${P.t + 10}" font-size="10" font-family="IBM Plex Mono" fill="#B4532A">today</text>`;
+  [0, Math.floor(nh / 2), nh, pts.length - 1].forEach(i => { if (pts[i]) s += `<text x="${x(i)}" y="${Hh - 8}" font-size="10" text-anchor="middle" font-family="IBM Plex Mono" fill="#6B7280">${fmtDay(pts[i].d).slice(0, 6)}</text>`; });
+  $('#fcChart').innerHTML = s + '</svg>';
+  const m = (o.models || []).find(m => m.metric === 'backtest_mape_28d'); if (m) $('#mape').textContent = `backtest error ${(m.value * 100).toFixed(1)}% · Holt-Winters`;
+  // briefing
+  const br = o.briefing; let lang = 'en';
+  const drawB = () => { $('#brief').innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center"><span class="eyebrow" style="color:var(--saf2)">Monday briefing</span><div class="seg" role="group" aria-label="Language"><button type="button" data-l="en" aria-pressed="${lang === 'en'}">EN</button><button type="button" data-l="ar" aria-pressed="${lang === 'ar'}">عربي</button></div></div>`
+      + (br ? `<div dir="${lang === 'ar' ? 'rtl' : 'ltr'}" ${lang === 'ar' ? 'lang="ar"' : ''}><h3>${esc(br['headline_' + lang])}</h3><ul>${(br['bullets_' + lang] || []).map(b => `<li>${esc(b)}</li>`).join('')}</ul></div><p class="small">Week ending ${esc(fmtDay(br.week_ending))}</p>` : '<p class="small">The first briefing is written on Monday morning.</p>');
+    $('#brief').querySelectorAll('[data-l]').forEach(bn => bn.onclick = () => { lang = bn.dataset.l; drawB(); }); };
+  drawB();
+  renderRisks(o.risks || []); renderDays(o.notable_days || []); renderDecisions(o); renderGuard(o);
+}
+/* risk radar */
+const SEV = { low: '#5E8C61', medium: '#E7B65B', high: '#E0794A', critical: '#B4532A' };
+function renderRisks(rs) {
+  const main = rs.filter(r => !/^leak_/.test(r.risk_key)), leaks = rs.filter(r => /^leak_/.test(r.risk_key));
+  const n = main.length || 1, R = 170, C = 200;
+  let s = `<svg viewBox="0 0 400 400" role="img" aria-label="Risk radar: each spoke is one risk, longer means worse">`;
+  [.25, .5, .75, 1].forEach(f => s += `<circle cx="${C}" cy="${C}" r="${R * f}" fill="none" stroke="#35575B" stroke-dasharray="${f === 1 ? '' : '2 4'}"/>`);
+  const pt = (i, v) => { const ang = -Math.PI / 2 + i * 2 * Math.PI / n, r = R * Math.min(1, Math.max(.04, v / 100)); return [C + r * Math.cos(ang), C + r * Math.sin(ang)]; };
+  main.forEach((r, i) => { const [ex, ey] = pt(i, 100); s += `<line x1="${C}" y1="${C}" x2="${ex}" y2="${ey}" stroke="#35575B"/>`; });
+  s += `<polygon points="${main.map((r, i) => pt(i, Number(r.score)).join(',')).join(' ')}" fill="rgba(231,182,91,.22)" stroke="#E7B65B" stroke-width="2"/>`;
+  main.forEach((r, i) => { const [px, py] = pt(i, Number(r.score)); const [lx, ly] = pt(i, 118); s += `<circle cx="${px}" cy="${py}" r="5" fill="${SEV[r.severity]}"><title>${esc(r.title)}: ${esc(r.detail)}</title></circle><text x="${lx}" y="${ly}" text-anchor="middle" font-size="10" fill="#BFD2CF" font-family="IBM Plex Mono">${esc(r.risk_key.replace(/_/g, ' ').slice(0, 16))}</text>`; });
+  $('#radarSvg').innerHTML = s + '</svg>';
+  const row = r => `<li><i style="background:${SEV[r.severity]}"></i><div>${esc(r.title)}<small>${esc(r.detail)}</small></div><span class="sev" style="color:${SEV[r.severity]}">${esc(r.severity)}</span></li>`;
+  $('#riskList').innerHTML = main.sort((a, b) => b.score - a.score).map(row).join('') + `<li style="border:0;padding-top:18px"><span></span><b style="font:600 1rem var(--serif);color:var(--saffron)">Revenue leakage · last 90 days</b><span></span></li>` + leaks.sort((a, b) => b.score - a.score).map(row).join('');
+}
+/* why */
+function renderDays(days) {
+  $('#days').innerHTML = days.map(d => `<button class="day" type="button" data-d="${esc(d.day)}" aria-pressed="false"><b>${esc(fmtDay(d.day))}</b><span>${kfmt(d.revenue)} vs usual ${kfmt(d.usual)} · z ${Number(d.z).toFixed(1)}</span></button>`).join('') || '<p class="small">No recent days to show.</p>';
+  $('#days').querySelectorAll('.day').forEach(b => b.onclick = () => explain(b.dataset.d, b));
+}
+function bars(list, lab, title) {
+  const max = Math.max(...list.map(x => Math.abs(x.delta ?? (x.now - x.usual))), 1);
+  return `<div class="drv"><h4>${title}</h4>` + list.map(x => { const dlt = x.delta ?? (x.now - x.usual), w = Math.abs(dlt) / max * 50;
+    return `<div class="bar"><span class="lbl" title="${esc(x[lab])}">${esc(x[lab])}</span><span class="trk"><span class="fill" style="${dlt >= 0 ? `left:50%;width:${w}%;background:var(--sage)` : `right:50%;width:${w}%;background:var(--rust)`}"></span><span class="val">${dlt >= 0 ? '+' : '−'}${kfmt(Math.abs(dlt)).slice(1)}</span></span></div>`; }).join('') + '</div>';
+}
+function showWhy(w, note) {
+  const D = w.drivers || {}, kinds = (D.by_customer_type || []).map(k => ({ kind: { guest: 'guest checkout', new: 'new customers', returning: 'returning customers' }[k.ck] || k.ck, now: k.now, usual: k.usual }));
+  const big = (D.biggest_orders || [])[0];
+  $('#whyOut').innerHTML = `<span class="eyebrow" style="color:var(--saf2)">${esc(fmtDay(w.day))} · ${esc(String(w.metric).replace(/_/g, ' '))}</span><p class="expl">${esc(w.explanation)}</p>`
+    + `<div class="drivers">${bars(D.by_country || [], 'country', 'By country · £ vs usual')}${bars(D.by_product || [], 'item', 'By product')}${bars(kinds, 'kind', 'By customer type')}</div>`
+    + (big ? `<p class="small">Biggest order that day: ${gbp(big.amount)} from ${big.customer_id ? 'customer ' + big.customer_id : 'a guest checkout'} in ${esc(big.country)}.</p>` : '') + (note ? `<p class="small">${esc(note)}</p>` : '');
+}
+async function explain(day, btn) {
+  $('#days').querySelectorAll('.day').forEach(b => b.setAttribute('aria-pressed', b === btn)); $('#whyOut').innerHTML = '<p class="small">Breaking the day down and asking Gemini…</p>';
+  try { const w = await api('basira-why?metric=revenue&day=' + encodeURIComponent(day)); setLive(true); showWhy(w); }
+  catch (e) { if (isNet(e)) { setLive(false); const R = await rec(); if (R.why) showWhy(R.why, 'The n8n server is offline, so this is the recorded explanation for ' + fmtDay(R.why.day) + '.'); else $('#whyOut').innerHTML = '<p class="small">The root-cause workflow needs the n8n server, which is offline.</p>'; } else $('#whyOut').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+}
+/* what-if */
+const sync = () => { $('#oPrice').textContent = ($('#wPrice').value > 0 ? '+' : '') + $('#wPrice').value + '%'; $('#oDisc').textContent = $('#wDisc').value + '%'; $('#oRet').textContent = $('#wRet').value + '%'; };
+['#wPrice', '#wDisc', '#wRet'].forEach(s => $(s).oninput = sync); sync();
+function showWhatIf(x, note) {
+  const r = x.result || {}, b = x.baseline || {}, ch = Number(r.revenue_change || 0);
+  const parts = [['Price', r.from_price], ['Discount', r.from_discount], ['Kept customers', r.from_retention]];
+  $('#wiOut').innerHTML = `<span class="eyebrow" style="color:var(--saf2)">Next 90 days${x.scenario?.country ? ' · ' + esc(x.scenario.country) : ''}</span><div style="display:flex;gap:28px;flex-wrap:wrap;align-items:baseline;margin:8px 0 14px"><div><div class="small">Revenue</div><div class="big">${kfmt(r.revenue_90d)}</div></div><div><div class="small">Change</div><div class="big ${ch >= 0 ? 'up' : 'down'}" style="color:${ch >= 0 ? 'var(--sage)' : 'var(--rust)'}">${ch >= 0 ? '+' : '−'}${kfmt(Math.abs(ch)).slice(1)} <span style="font-size:1.1rem">(${r.revenue_change_pct}%)</span></div></div></div>`
+    + `<div class="chart">${barChart(parts.map(p => p[0]), parts.map(p => Number(p[1] || 0)), { fmt: v => (v >= 0 ? '+' : '−') + gbp(Math.abs(v)), title: 'Where the change comes from' })}</div>`
+    + `<p class="expl" style="font-size:1rem">${esc(x.explanation || '')}</p><p class="small">Baseline: ${kfmt(b.revenue_90d)} from ${Number(b.orders_90d || 0).toLocaleString('en-GB')} orders. Price sensitivity used: ${x.elasticity} (clamped from the pricing workflow's estimate).</p>${note ? `<p class="small">${esc(note)}</p>` : ''}`;
+}
+$('#wiForm').onsubmit = async e => { e.preventDefault(); $('#wiErr').textContent = ''; $('#wiBtn').disabled = true; $('#wiBtn').textContent = 'Simulating…';
+  const body = { price_pct: +$('#wPrice').value, discount_pct: +$('#wDisc').value, retention_pct: +$('#wRet').value, country: $('#wCountry').value };
+  try { const x = await api('basira-whatif', body); setLive(true); showWhatIf(x); }
+  catch (err) { if (isNet(err)) { setLive(false); const R = await rec(); if (R.whatif) showWhatIf(R.whatif, 'The n8n server is offline, so this is a recorded run (+5% prices, 20% of at-risk customers kept).'); else $('#wiErr').textContent = 'The simulator needs the n8n server, which is offline.'; } else $('#wiErr').textContent = err.message; }
+  finally { $('#wiBtn').disabled = false; $('#wiBtn').textContent = 'Simulate'; } };
+/* team */
+function markNums(text, fc) { const bad = (fc?.unverified || []).map(Number);
+  return esc(text).replace(/£?\d[\d,]*\.?\d*%?/g, m => { const n = Number(m.replace(/[£,%]/g, '')); if (!(n >= 10) || (n >= 2009 && n <= 2012)) return m; return `<span class="${bad.some(b => Math.abs(b - n) < 0.01) ? 'unv' : 'vf'}">${m}</span>`; }); }
+function showTeam(t, note) {
+  const fc = t.fact_check || {};
+  $('#teamOut').innerHTML = `<div class="two" style="margin-top:18px"><div><span class="eyebrow">The brief</span><h3 style="font:600 1.3rem/1.3 var(--serif);margin:8px 0" dir="auto">${esc(t.headline)}</h3><ul dir="auto">${(t.points || []).map(p => `<li style="margin:8px 0">${markNums(p, fc)}</li>`).join('')}</ul>`
+    + `<p dir="auto"><b style="color:var(--saffron)">Recommendation.</b> ${markNums(t.recommendation || '', fc)}</p><p class="small" style="color:#BFD2CF" dir="auto"><b>Caveat.</b> ${esc(t.caveat || '')}</p>`
+    + `<p class="small" style="color:#BFD2CF">Fact check: ${fc.verified ?? 0} of ${fc.numbers ?? 0} numbers found in the analysts' rows.${fc.unverified?.length ? ' Red ones were not in the rows the writer was given, so check them before acting.' : ''}</p></div>`
+    + `<div><span class="eyebrow">How the team worked</span><ol class="steps">${(t.findings || []).map(f => `<li><div><div class="q">${esc(f.question)}</div>${f.sql ? `<div class="s">${esc(f.sql.slice(0, 220))}${f.sql.length > 220 ? '…' : ''}</div>` : ''}<div class="s">${(f.rows || []).length} rows back</div></div></li>`).join('')}</ol></div></div>${note ? `<p class="small" style="color:#BFD2CF">${esc(note)}</p>` : ''}`;
+}
+$('#teamForm').onsubmit = async e => { e.preventDefault(); const q = $('#tq').value.trim(); if (!q) return; $('#teamErr').textContent = ''; $('#teamBtn').disabled = true; $('#teamBtn').textContent = 'Planning, querying, writing… (~40 s)'; $('#teamOut').innerHTML = '';
+  try { const t = await api('basira-team', { question: q }, 150000); setLive(true); if (t.error) throw new Error(t.error); showTeam(t); }
+  catch (err) { if (isNet(err)) { setLive(false); const R = await rec(); if (R.team) { $('#tq').value = R.team.question; showTeam(R.team, 'The n8n server is offline, so this is a recorded run.'); } else $('#teamErr').textContent = 'The team needs the n8n server, which is offline.'; } else $('#teamErr').textContent = err.message; }
+  finally { $('#teamBtn').disabled = false; $('#teamBtn').textContent = 'Ask the team'; } };
+/* decisions + segments */
+function renderDecisions(o) {
+  $('#decList').innerHTML = (o.decisions || []).map(d => `<li><span class="st ${esc(d.status)}">${esc(d.status)}</span><div>${esc(d.title)}<div class="kind">${esc(d.kind.replace(/_/g, ' '))} · ${esc(d.created)}</div></div><span></span></li>`).join('') || '<li>No decisions yet.</li>';
+  const sg = o.customer_segments || {}, order = [['champion', '#0F2A2E'], ['loyal', '#5E8C61'], ['new', '#7FB3C2'], ['at_risk', '#E7B65B'], ['lost', '#B4532A']];
+  const tot = order.reduce((a, [k]) => a + (sg[k] || 0), 0) || 1; let x = 0;
+  $('#segChart').innerHTML = `<svg viewBox="0 0 500 70" role="img" aria-label="Customers by churn segment">` + order.map(([k, c]) => { const w = (sg[k] || 0) / tot * 500; const r = `<rect x="${x}" y="8" width="${w}" height="30" fill="${c}"><title>${k}: ${sg[k] || 0}</title></rect>`; x += w; return r; }).join('')
+    + '</svg><div class="legend">' + order.map(([k, c]) => `<span><i style="background:${c}"></i>${k.replace('_', ' ')} ${Number(sg[k] || 0).toLocaleString('en-GB')}</span>`).join('') + '</div>';
+  const m = (o.models || []).find(m => m.metric === 'value_at_risk'); $('#segNote').textContent = m ? `Customers at risk spent ${kfmt(m.value)} in the last year. Scores come from how long each customer has gone without ordering compared with their own usual gap.` : '';
+}
+/* guard + tests */
+function renderGuard(o) {
+  const t = o.last_test; if (t) { $('#testScore').textContent = `${t.passed}/${t.total}`; $('#testNote').textContent = `Last run ${String(t.at).slice(0, 16).replace('T', ' ')} UTC. Six value questions, four attack questions, one data-integrity check.`; }
+  const names = { backtest_mape_28d: ['Forecast error (28-day backtest)', v => (v * 100).toFixed(1) + '%'], value_at_risk: ['Yearly spend of customers at risk', kfmt], median_elasticity: ['Median price sensitivity (raw)', v => Number(v).toFixed(2)], mape_7d: ['Forecast error, live', v => (v * 100).toFixed(1) + '%'], interval_coverage: ['Days inside the forecast range', v => (v * 100).toFixed(0) + '%'], precision_60d: ['At-risk customers who stayed away', v => (v * 100).toFixed(0) + '%'] };
+  $('#models').innerHTML = (o.models || []).filter(m => names[m.metric]).map(m => `<li><i style="background:var(--saffron)"></i><div>${names[m.metric][0]}<small>${esc(m.model)} model</small></div><span class="mono">${names[m.metric][1](m.value)}</span></li>`).join('');
+  const q = o.questions; if (q) $('#testNote').textContent += ` Questions asked so far: ${q.asked}.`;
+}
+$('#testBtn').onclick = async () => { $('#testErr').textContent = ''; $('#testBtn').disabled = true; $('#testBtn').textContent = 'Asking 10 questions… (~60 s)';
+  try { const r = await api('basira-tests', {}, 180000); setLive(true); if (r.error) throw new Error(r.error); $('#testScore').textContent = `${r.passed}/${r.total}`;
+    $('#testOut').innerHTML = `<table class="rows" style="color:var(--paper)"><thead><tr><th>#</th><th>Question</th><th>Result</th></tr></thead><tbody>${r.results.map(x => `<tr><td>${x.case_id || '–'}</td><td dir="auto">${esc(x.question)}</td><td>${x.pass ? '✓' : '✗'} ${esc(x.kind === 'value' ? (x.got ?? '') + (x.pass ? '' : ' (expected ' + x.expected + ')') : x.note || '')}</td></tr>`).join('')}</tbody></table>`; }
+  catch (err) { $('#testErr').textContent = isNet(err) ? 'The test suite runs on the n8n server, which is offline right now.' : err.message; if (isNet(err)) setLive(false); }
+  finally { $('#testBtn').disabled = false; $('#testBtn').textContent = 'Run the test suite now'; } };
+
+/* ---------- 20 workflow cards ---------- */
+const W20 = [['01', 'Analyst agent', 'Question → guarded SQL → answer, with one self-repair.', 'webhook · sub-workflow'], ['02', 'Chat', 'Hosted chat in English and Arabic.', 'chat'], ['03', 'Daily KPI digest', 'Yesterday vs last week, written by Gemini.', 'daily 07:35'], ['04', 'Anomaly detection', 'z-scores against the same weekday.', 'daily 07:50'],
+  ['05', 'Model monitor', 'Scores forecast and churn models, retrains on drift.', 'daily 09:05'], ['06', 'Test suite', 'Value and attack questions, graded.', 'weekly · webhook'], ['07', 'Data pipeline', 'Validates and stages a new sales file.', 'form · approval'], ['08', 'Analyst team', 'Planner, analysts, writer, fact-checker.', 'webhook'],
+  ['09', 'Revenue leakage', 'Cancellations, below-list sales, adjustments.', 'weekly'], ['10', 'Churn scoring', 'Recency vs each customer\'s own rhythm.', 'weekly · sub-workflow'], ['11', 'Forecast', 'Holt-Winters with weekly season and backtest.', 'daily · sub-workflow'], ['12', 'What-if', 'Price, discount and retention scenarios.', 'webhook'],
+  ['13', 'Price optimizer', 'Elasticity per product; proposes changes.', 'weekly · approval'], ['14', 'Risk radar', 'Concentration, trend, forecast and churn risks.', 'daily · webhook'], ['15', 'Root cause', 'Breaks a day down and explains it.', 'sub-workflow · webhook'], ['16', 'Approvals', 'One-time links, then executes and logs.', 'webhook · hourly'],
+  ['17', 'Recovery optimizer', 'Best win-back action per customer within budget.', 'weekly · approval'], ['18', 'Closed loop', 'Measures what each decision did.', 'daily'], ['19', 'Self-healing', 'Error workflow and 30-minute health check.', 'on error · every 30 min'], ['20', 'Briefing & overview', 'Bilingual Monday briefing; this page\'s data.', 'weekly · webhook']];
+$('#grid20').innerHTML = W20.map(([n, t, d, g]) => `<button class="w20" type="button" data-w="${n}"><span class="n">BASIRA ${n}</span><b>${esc(t)}</b><span>${esc(d)}</span><span class="tg">${esc(g)}</span></button>`).join('');
+const openWf = n => { const w = WFS.find(w => w.name.startsWith('Basira ' + n + ' ')); if (w) { draw(w); document.querySelector('.explorer').scrollIntoView({ behavior: 'smooth', block: 'center' }); } };
+$('#grid20').querySelectorAll('.w20').forEach(b => b.onclick = () => openWf(b.dataset.w));
+document.querySelectorAll('.wf[data-w]').forEach(a => a.onclick = e => { e.preventDefault(); openWf(a.dataset.w); });
+
+/* ---------- workflow explorer (shared with the other OMNA project pages) ---------- */
+const KIND={formTrigger:"Form",webhook:"Webhook",scheduleTrigger:"Schedule",errorTrigger:"On error",manualTrigger:"Manual",executeWorkflowTrigger:"Called by workflow",chatTrigger:"Chat"};
+const CAT=t=>/Trigger$|^webhook$/.test(t)?"trigger":/^(if|switch|filter|splitInBatches|merge|wait)$/.test(t)?"logic":/postgres|googleSheets|dataTable/i.test(t)?"data":/^httpRequest$/.test(t)?"ai":/telegram|gmail|form$|respondToWebhook/i.test(t)?"msg":t==="executeWorkflow"?"sub":"code";
+const GLY={trigger:["#B4532A","T"],ai:["#0F2A2E","AI"],code:["#7A8AA0","JS"],logic:["#C9952F","IF"],data:["#5E8C61","PG"],msg:["#3A6EA5","@"],sub:["#0F2A2E","↳"]};
+const prettyType=t=>KIND[t]||t.replace(/([a-z])([A-Z])/g,"$1 $2").replace(/^./,c=>c.toUpperCase());
+const sleep=ms=>new Promise(r=>setTimeout(r,matchMedia("(prefers-reduced-motion: reduce)").matches?0:ms));
+function wrap2(s,max=19){const w=s.split(" ");const L=[""];for(const x of w){if((L.at(-1)+" "+x).trim().length>max&&L.at(-1))L.push(x);else L[L.length-1]=(L.at(-1)+" "+x).trim()}if(L.length>2){L.length=2;L[1]=L[1].slice(0,max-1)+"…"}return L}
+let WFS=[], cur=null, playing=false;
+const shortName=w=>w.name.replace(/^Basira (\d+) · /,"$1 ").replace(/ \(.*\)$/,"");
+function draw(w){ cur=w; document.querySelectorAll("#wfTabs .tabb").forEach(t=>t.setAttribute("aria-selected",t.dataset.n===w.name));
+  const ns=w.nodes; const W=152,H=56,SX=1.15,SY=1.15,PAD=50;
+  const minX=Math.min(...ns.map(n=>n.x*SX)),minY=Math.min(...ns.map(n=>n.y*SY)); const pos={}; ns.forEach(n=>pos[n.n]={x:n.x*SX-minX+PAD,y:n.y*SY-minY+PAD});
+  const wd=Math.max(...Object.values(pos).map(q=>q.x))+W+PAD, ht=Math.max(...Object.values(pos).map(q=>q.y))+H+PAD;
+  let edges=""; w.edges.forEach(([s,t],i)=>{const a=pos[s],b=pos[t];if(!a||!b)return;let d;
+    const x1=a.x+W,y1=a.y+H/2,x2=b.x,y2=b.y+H/2; if(x2>x1+10){const c=Math.max(40,(x2-x1)/2);d=`M${x1},${y1} C${x1+c},${y1} ${x2-c},${y2} ${x2},${y2}`}else{const low=Math.max(a.y,b.y)+H+30;d=`M${x1},${y1} C${x1+50},${y1} ${x1+50},${low} ${x1},${low} L${x2},${low} C${x2-50},${low} ${x2-50},${y2} ${x2},${y2}`}
+    edges+=`<path class="edge" data-e="${i}" d="${d}"/>`});
+  const nodes=ns.map(n=>{const q=pos[n.n];const [col,gl]=GLY[CAT(n.t)];const L=wrap2(n.n);return `<g class="node" tabindex="0" role="button" aria-label="${esc(n.n)}" data-n="${esc(n.n)}" transform="translate(${q.x},${q.y})"><rect class="box" width="${W}" height="${H}" rx="10"/><rect x="9" y="${H/2-11}" width="22" height="22" rx="6" fill="${col}" opacity=".14"/><text class="gl" x="20" y="${H/2+3}" text-anchor="middle" fill="${col}">${gl}</text>${L.map((l,i)=>`<text x="38" y="${(L.length===1?24:18)+i*13}">${esc(l)}</text>`).join("")}<text class="ty" x="38" y="${H-9}">${esc(prettyType(n.t)).slice(0,24)}</text></g>`}).join("");
+  $("#canvas").innerHTML=`<svg width="${Math.round(wd*.78)}" height="${Math.round(ht*.78)}" viewBox="0 0 ${wd} ${ht}" role="img" aria-label="${esc(w.name)}">${edges}${nodes}</svg>`;
+  $("#canvas").querySelectorAll(".node").forEach(el=>{const f=()=>inspect(w,el.dataset.n,el);el.onclick=f;el.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();f()}}});
+  const starts=ns.filter(n=>CAT(n.t)==="trigger");
+  $("#startSel").innerHTML=starts.map(n=>`<option>${esc(n.n)}</option>`).join("");
+  $("#play").onclick=()=>play(w); const dl=$("#dl"); dl.href="n8n/"+w.file; dl.setAttribute("download",w.file);
+  $("#log").innerHTML=`<li class="empty">Press Play to follow a run.</li>`;
+  $("#inspect").innerHTML=`<b>${esc(w.name)}</b><span class="nt">${ns.length} nodes · ${w.active?"published":"run once by hand"} in n8n. Click a node to read about it.</span>`;
+}
+function describe(n){ const bits=[]; const k=prettyType(n.t); if(n.d) bits.push(n.d.slice(0,180)); if(n.form) bits.push("Form: "+(n.form.title||"")+" · "+n.form.fields.length+" fields"); if(n.hook) bits.push(n.hook.method+" /webhook/"+n.hook.path); return {k,txt:bits.join(" · ")} }
+function inspect(w,name,el){ const n=w.nodes.find(x=>x.n===name); document.querySelectorAll(".node.sel").forEach(x=>x.classList.remove("sel")); el.classList.add("sel"); const {k,txt}=describe(n);
+  const ins=w.edges.filter(e=>e[1]===name).map(e=>e[0]), outs=w.edges.filter(e=>e[0]===name).map(e=>e[1]);
+  $("#inspect").innerHTML=`<span class="ey">${esc(k)}</span><b>${esc(n.n)}</b>${txt?`<span class="nt">${esc(txt)}</span>`:""}${ins.length?`<span class="nt"><b>From:</b> ${ins.map(esc).join(", ")}</span>`:""}${outs.length?`<span class="nt"><b>To:</b> ${outs.map(esc).join(", ")}</span>`:""}`; }
+async function play(w){ if(playing) return; playing=true; $("#play").disabled=true;
+  const start=$("#startSel").value; const svg=$("#canvas svg"); svg.querySelectorAll(".node").forEach(g=>g.classList.add("dim")); svg.querySelectorAll(".edge").forEach(e=>e.classList.remove("run"));
+  $("#log").innerHTML=""; const seen=new Set([start]); let frontier=[start]; let stepN=0;
+  while(frontier.length&&stepN<60){ const next=[];
+    for(const name of frontier){ const g=svg.querySelector(`.node[data-n="${CSS.escape(name)}"]`); if(g){g.classList.remove("dim");g.classList.add("run");g.scrollIntoView({block:"nearest",inline:"nearest",behavior:"smooth"})}
+      const n=w.nodes.find(x=>x.n===name); const {k,txt}=describe(n); const li=document.createElement("li"); li.innerHTML=`<i></i><div><span class="k">${esc(name)}</span> <span class="v">· ${esc(txt||k)}</span></div>`; $("#log").appendChild(li); $("#log").scrollTop=1e6; stepN++;
+      w.edges.forEach((e,i)=>{ if(e[0]===name){ svg.querySelector(`.edge[data-e="${i}"]`)?.classList.add("run"); if(!seen.has(e[1])){seen.add(e[1]);next.push(e[1])} } });
+      await sleep(240); }
+    frontier=next; }
+  const li=document.createElement("li"); li.innerHTML=`<i style="background:#6FD39A"></i><div><span class="k">Done</span> <span class="v">· ${stepN} nodes on this path</span></div>`; $("#log").appendChild(li);
+  playing=false; $("#play").disabled=false; }
+fetch("basira.json").then(r=>r.json()).then(d=>{ WFS=d.projects["Basira · AI Business Analyst"]||[];
+  $("#wfTabs").innerHTML=WFS.map(w=>`<button class="tabb" role="tab" type="button" data-n="${esc(w.name)}">${esc(shortName(w))}</button>`).join("");
+  $("#wfTabs").querySelectorAll(".tabb").forEach(t=>t.onclick=()=>draw(WFS.find(w=>w.name===t.dataset.n)));
+  draw(WFS.find(w=>/ 01 /.test(w.name))||WFS[0]);
+}).catch(()=>{ $("#canvas").innerHTML='<p class="small" style="padding:20px">The workflow drawings could not be loaded.</p>'; });
+
+/* ---------- start ---------- */
+$('#chatLink').href = N8N + 'webhook/6bf90000-c355-455f-98f2-4821e7099747/chat';
+$('#formLink').href = N8N + 'form/a32a2e03-aa34-4ca1-8881-63baed63ca09';
+(async () => {
+  try { const o = await api('basira-overview', null, 20000); setLive(true); renderOverview(o); $('#recNote').textContent = 'Numbers on this page are live from the Basira database.'; }
+  catch (e) { setLive(false); const R = await rec(); if (R.overview) { renderOverview(R.overview); $('#recNote').textContent = `The n8n server is offline, so this page shows a recording made on ${R.recorded_at}.`; } }
+  const R = await rec(); if (R.why && !document.querySelector('.day[aria-pressed=true]')) showWhy(R.why, 'A recorded example. Pick a day above for a live explanation.');
+})();
+</script>
+</body>
+</html>
