@@ -3,7 +3,7 @@
  "nodes": [
   {
    "parameters": {},
-   "id": "41d8e656-2e30-441b-94ef-1abf88e214a2",
+   "id": "2ed6098e-5af2-45da-beca-291a2ace410d",
    "name": "When a Basira Workflow Fails",
    "type": "n8n-nodes-base.errorTrigger",
    "typeVersion": 1,
@@ -16,7 +16,7 @@
    "parameters": {
     "jsCode": "const lit = v => v === null || v === undefined ? 'null' : '$T$' + String(v).replace(/\\$/g, '＄') + '$T$';\nconst jlit = v => lit(JSON.stringify(v ?? null)) + '::jsonb';\n\nconst e = $json.execution || {}, wf = $json.workflow || {}, msg = String(e.error?.message || 'Unknown error').slice(0, 600);\nconst transient = /timeout|timed out|ECONNRESET|ETIMEDOUT|429|quota|rate|503|502|socket|terminat/i.test(msg);\nconst detail = { workflow: wf.name || '', node: e.lastNodeExecuted || '', message: msg, execution_id: e.id || '', transient };\nreturn [{ json: { ...detail, sql: `with i as (insert into app.incidents (kind, title, severity, detail) values ('workflow_error', ${lit('Failure in ' + (wf.name || 'a workflow'))}, ${lit(transient ? 'low' : 'medium')}, ${jlit(detail)}) returning incident_id)\nselect (select incident_id from i) as incident_id, (select count(*) from app.incidents where kind = 'workflow_error' and detail->>'workflow' = ${lit(wf.name || '')} and created_at > now() - interval '1 hour') as recent` } }];"
    },
-   "id": "3b71855e-fba9-4024-b9bb-a2e36dbd2420",
+   "id": "719f6920-0843-4072-9fd5-8b80abab1442",
    "name": "Read Failure",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -31,7 +31,7 @@
     "query": "={{ $json.sql }}",
     "options": {}
    },
-   "id": "5649d426-6df9-40aa-abb5-69a15a4cc97d",
+   "id": "dcb4c9f8-b08f-4837-845a-e79879a250be",
    "name": "Log Failure",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -61,7 +61,7 @@
      },
      "conditions": [
       {
-       "id": "6600fa3c-9588-400d-9c4d-71ff7e1a54d0",
+       "id": "1133908b-8ed5-429c-8f7e-42e76e890508",
        "leftValue": "={{ !$('Read Failure').first().json.transient || $json.recent >= 3 }}",
        "rightValue": "",
        "operator": {
@@ -75,7 +75,7 @@
     },
     "options": {}
    },
-   "id": "ef852fc3-15ff-4d97-864d-10bc38a23114",
+   "id": "337b7081-f2d8-4e76-a919-c5d7eb519849",
    "name": "Worth Telling?",
    "type": "n8n-nodes-base.if",
    "typeVersion": 2.3,
@@ -90,7 +90,7 @@
     "query": "select key, value from app.settings",
     "options": {}
    },
-   "id": "88be9c0f-d05f-4cec-bdf2-ee7110bac58c",
+   "id": "f9f4f9b9-36e5-4783-b30f-731ec40c6efe",
    "name": "Settings",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -114,7 +114,7 @@
    "parameters": {
     "jsCode": "const S = Object.fromEntries($('Settings').all().map(i => [i.json.key, i.json.value]));\nconst esc = s => String(s ?? '').replace(/[&<>\"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\nconst mail = (title, body) => `<div style=\"font-family:Segoe UI,Arial,sans-serif;max-width:640px;margin:auto;color:#1d2433\">\n<div style=\"background:#0f2a2e;color:#f4efe3;padding:18px 22px;border-radius:10px 10px 0 0\"><div style=\"font-size:12px;letter-spacing:2px;color:#e7b65b\">BASIRA · بصيرة</div>\n<div style=\"font-size:20px;font-weight:600;margin-top:4px\">${esc(title)}</div></div>\n<div style=\"border:1px solid #e4dfd2;border-top:0;padding:18px 22px;border-radius:0 0 10px 10px;line-height:1.55\">${body}</div>\n<div style=\"font-size:11px;color:#8a8f98;margin-top:10px;text-align:center\">Basira replays the UCI Online Retail II dataset (CC BY 4.0, Chen 2012) on a business clock. OMNA Automation Studio portfolio project.</div></div>`;\nconst table = (cols, rows) => `<table style=\"border-collapse:collapse;width:100%;font-size:13px\"><tr>${cols.map(c => `<th style=\"text-align:left;border-bottom:2px solid #0f2a2e;padding:5px\">${esc(c)}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(v => `<td style=\"border-bottom:1px solid #eee;padding:5px\">${esc(v)}</td>`).join('')}</tr>`).join('')}</table>`;\n\nconst f = $('Read Failure').first().json, r = $('Log Failure').first().json;\nreturn [{ json: { email: S.owner_email, chat: S.telegram_chat_id, subject: `Basira · ${f.workflow} failed`, tg: `<b>Basira · workflow failed</b>\\n${esc(f.workflow)} at ${esc(f.node)}\\n${esc(f.message.slice(0, 300))}`,\n  html: mail('A workflow failed', `<p><b>${esc(f.workflow)}</b> stopped at <b>${esc(f.node)}</b>.</p><pre style=\"white-space:pre-wrap\">${esc(f.message)}</pre><p>Incident #${r.incident_id}. ${f.transient ? 'This looks temporary but has happened ' + r.recent + ' times in an hour.' : ''}</p>`) } }];"
    },
-   "id": "9a74010c-121c-4e81-9182-6702d5064c39",
+   "id": "52160c90-61f9-44cf-827b-83f3c145127b",
    "name": "Failure Message",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -133,7 +133,7 @@
      "appendAttribution": false
     }
    },
-   "id": "e34a1a22-b520-4bc8-95c9-9874befee27b",
+   "id": "fb424368-126b-412e-894e-645864a6e613",
    "name": "Failure Email",
    "type": "n8n-nodes-base.gmail",
    "typeVersion": 2.1,
@@ -160,7 +160,7 @@
      },
      "conditions": [
       {
-       "id": "375512d7-7617-4830-a9c0-178d3a14866d",
+       "id": "da9a3d16-367d-4870-bb4d-83cd56e0f93a",
        "leftValue": "={{ !!$('Failure Message').first().json.chat && !!$('Failure Message').first().json.tg }}",
        "rightValue": "",
        "operator": {
@@ -174,7 +174,7 @@
     },
     "options": {}
    },
-   "id": "08fbcae8-bbec-44da-95a1-014b7c51fd24",
+   "id": "bc8c8189-5d93-4afb-b284-fa570fc96e4f",
    "name": "Failure Telegram Set?",
    "type": "n8n-nodes-base.if",
    "typeVersion": 2.3,
@@ -192,7 +192,7 @@
      "parse_mode": "HTML"
     }
    },
-   "id": "c348cdb4-7c24-4eef-a5b7-544d8996f328",
+   "id": "f49256a8-b53b-4e69-b75f-717ff97bd239",
    "name": "Failure Telegram",
    "type": "n8n-nodes-base.telegram",
    "typeVersion": 1.2,
@@ -218,7 +218,7 @@
      ]
     }
    },
-   "id": "df147b7e-1382-45ac-9a60-6262fe8327fc",
+   "id": "759aadef-30fd-46a8-b8cd-4662f472442e",
    "name": "Every 30 Minutes",
    "type": "n8n-nodes-base.scheduleTrigger",
    "typeVersion": 1.3,
@@ -233,7 +233,7 @@
     "query": "select app.business_date()::text as today,\n  (select max(as_of) from analytics.forecasts)::text as forecast_as_of,\n  (select count(*) from (select distinct invoice_date from core.invoice_lines except select day from analytics.daily_kpis) x) as days_missing_kpis,\n  (select min(invoice_date)::text from (select distinct invoice_date from core.invoice_lines except select day from analytics.daily_kpis) x) as first_missing,\n  (select round(avg((not ok and coalesce(blocked_reason, '') not like 'blocked%' and sql is not null)::int)::numeric, 3) from app.questions where at > now() - interval '24 hours' and channel <> 'test') as failed_question_rate,\n  (select count(*) from app.questions where at > now() - interval '24 hours' and channel <> 'test') as questions_24h,\n  (select count(*) from app.incidents where status = 'open' and created_at < now() - interval '3 days') as stale_incidents,\n  round(pg_database_size(current_database()) / 1048576.0) as db_mb",
     "options": {}
    },
-   "id": "4047d2a6-2a02-455e-9af8-71eb284dc24b",
+   "id": "61509d3a-401f-4a0a-8da2-8d44a32248b6",
    "name": "Health Check",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -256,7 +256,7 @@
    "parameters": {
     "jsCode": "const lit = v => v === null || v === undefined ? 'null' : '$T$' + String(v).replace(/\\$/g, '＄') + '$T$';\nconst jlit = v => lit(JSON.stringify(v ?? null)) + '::jsonb';\nconst num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };\nconst gbp = v => '£' + Math.round(num(v)).toLocaleString('en-GB');\n\nconst h = $json, problems = [], fixes = [];\nif (num(h.days_missing_kpis) > 0) { problems.push({ key: 'kpis_missing', title: `${h.days_missing_kpis} day(s) of sales have no KPI row` }); fixes.push(`select analytics.refresh_daily_kpis('${String(h.first_missing).replace(/[^0-9-]/g, '')}'::date) as rebuilt`); }\nconst stale = !h.forecast_as_of || h.forecast_as_of < h.today;\nif (stale) problems.push({ key: 'forecast_stale', title: 'Forecast is older than today' });\nif (num(h.questions_24h) >= 10 && num(h.failed_question_rate) > 0.3) problems.push({ key: 'questions_failing', title: `${Math.round(num(h.failed_question_rate) * 100)}% of questions failed in 24 hours` });\nif (num(h.db_mb) > 400) problems.push({ key: 'db_size', title: `Database uses ${h.db_mb} MB of the 500 MB free plan` });\nif (num(h.stale_incidents) > 0) problems.push({ key: 'stale_incidents', title: `${h.stale_incidents} incident(s) open for more than 3 days` });\nconst keys = problems.map(p => p.key);\nconst sql = [`update app.incidents set status = 'closed', closed_at = now() where kind = 'health' and status = 'open' and not (detail->>'key' = any(array[${keys.map(lit).join(',') || \"''\"}]::text[]))`,\n  ...problems.map(p => `insert into app.incidents (kind, title, severity, detail) select 'health', ${lit(p.title)}, 'low', ${jlit({ key: p.key, health: h })} where not exists (select 1 from app.incidents where kind = 'health' and status = 'open' and detail->>'key' = ${lit(p.key)})`),\n  ...fixes].join('; ');\nreturn [{ json: { problems, stale, sql, new_problem: problems.length > 0 } }];"
    },
-   "id": "8e4d74ca-011a-441c-b9a3-a9d8b7a2a3c8",
+   "id": "4ce2b710-788c-4c22-96bb-9f007bd614f7",
    "name": "Diagnose",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -271,7 +271,7 @@
     "query": "={{ $json.sql }}",
     "options": {}
    },
-   "id": "7adf5fe6-cdac-41de-a385-7085b7104fb9",
+   "id": "3831ff68-e47a-4aff-83d0-914921fb4f81",
    "name": "Heal",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -302,7 +302,7 @@
      },
      "conditions": [
       {
-       "id": "3b2b7490-7a9f-4a3b-8b75-508fffa8cf7c",
+       "id": "1bfa211f-9db2-407c-a610-1152fb24f973",
        "leftValue": "={{ $('Diagnose').first().json.stale }}",
        "rightValue": "",
        "operator": {
@@ -316,7 +316,7 @@
     },
     "options": {}
    },
-   "id": "1c19e4a7-247f-45eb-846b-794a08368be3",
+   "id": "d460f275-0142-4679-80a0-ee821bf0b690",
    "name": "Forecast Stale?",
    "type": "n8n-nodes-base.if",
    "typeVersion": 2.3,
@@ -358,7 +358,7 @@
      "waitForSubWorkflow": true
     }
    },
-   "id": "4bd41328-4997-490e-9b7c-01c2cfc269a9",
+   "id": "a6cf0f4b-f00a-417a-8482-498fa9eeee42",
    "name": "Run Forecast",
    "type": "n8n-nodes-base.executeWorkflow",
    "typeVersion": 1.3,
