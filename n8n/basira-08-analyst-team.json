@@ -10,7 +10,7 @@
      "allowedOrigins": "https://omnyaatef22.github.io"
     }
    },
-   "id": "06ead99f-2a4f-487d-a175-3f2ee305201c",
+   "id": "2c3101f2-e042-42e8-9f79-d6985e1af85c",
    "name": "Team Question (website)",
    "type": "n8n-nodes-base.webhook",
    "typeVersion": 2,
@@ -18,7 +18,7 @@
     0,
     0
    ],
-   "webhookId": "c76b71ae-6a05-4fef-b2fa-8720a5f484f7"
+   "webhookId": "b7131407-649f-451d-a828-18e093e41f3d"
   },
   {
    "parameters": {
@@ -26,7 +26,7 @@
     "query": "select app.business_date()::text as today, (select count(*) from app.audit_log where action = 'team_report' and at > now() - interval '10 minutes')::int as recent",
     "options": {}
    },
-   "id": "98d30b3d-8645-4a6c-b444-78e2239da4c2",
+   "id": "04bacefb-8b57-4070-b57a-d2201e44ca40",
    "name": "Team Context",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -49,7 +49,7 @@
    "parameters": {
     "jsCode": "const gem = (system, user, json = true, temperature = 0.2) => ({ systemInstruction: { parts: [{ text: system }] },\n  contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: { temperature, ...(json ? { responseMimeType: 'application/json' } : {}) } });\n\nconst q = String($('Team Question (website)').first().json.body?.question || '').trim().slice(0, 400), C = $json;\nif (!q) return [{ json: { skip: 'Please type a question.' } }];\nif (C.recent >= 6) return [{ json: { skip: 'The analyst team is busy. Please try again in a few minutes.' } }];\nconst system = `You are the planner in a team of data analysts for a UK online gift retailer (sales data 2009-12 to 2011-12, \"today\" is ${C.today}).\nBreak the business question into 2 to 4 simple data questions that one SQL query each can answer (totals, rankings, trends, comparisons).\nAnswer with JSON only: {\"steps\": [{\"question\": \"...\", \"why\": \"...\"}]}. Keep each question in English and specific about dates.`;\nreturn [{ json: { question: q, lang: /[؀-ۿ]/.test(q) ? 'ar' : 'en', body: gem(system, q) } }];"
    },
-   "id": "a5b15965-be03-4793-85e5-0b1a18fa3ae8",
+   "id": "ea334df3-d3fc-475b-9d24-f20c996b1db8",
    "name": "Plan Request",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -69,7 +69,7 @@
      },
      "conditions": [
       {
-       "id": "9e1598c1-f6dd-499b-bd4d-ba7b2414f792",
+       "id": "0d049c1b-a1f6-4b9f-b37f-9dd5a5c08307",
        "leftValue": "={{ !$json.skip }}",
        "rightValue": "",
        "operator": {
@@ -83,7 +83,7 @@
     },
     "options": {}
    },
-   "id": "da44d5d4-c6ed-4cea-8817-13058b8af277",
+   "id": "307bc6a1-70f5-4204-a75b-c344c517e2aa",
    "name": "Plan OK?",
    "type": "n8n-nodes-base.if",
    "typeVersion": 2.3,
@@ -105,7 +105,7 @@
      "timeout": 120000
     }
    },
-   "id": "195157ea-7925-47b9-aed2-69ce3da38c42",
+   "id": "45f138ad-9423-4585-bb96-5dfa8fcdb5f4",
    "name": "Planner",
    "type": "n8n-nodes-base.httpRequest",
    "typeVersion": 4.2,
@@ -127,7 +127,7 @@
    "parameters": {
     "jsCode": "const text = r => (r?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();\nconst pj = s => { try { return JSON.parse(String(s).replace(/^```(json)?|```$/g, '').trim()); } catch (e) { return null; } };\n\nconst plan = pj(text($json)) || {}, steps = (plan.steps || []).filter(s => s && s.question).slice(0, 4);\nif (!steps.length) steps.push({ question: $('Plan Request').first().json.question, why: 'direct answer' });\nreturn steps.map((s, i) => ({ json: { step: i + 1, question: String(s.question).slice(0, 300), why: String(s.why || '') } }));"
    },
-   "id": "3f1f03d9-a441-48f4-a152-8c065dc9bb85",
+   "id": "26729eec-e68f-431a-b93d-5b8ed120ad01",
    "name": "Steps",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -180,7 +180,7 @@
      "waitForSubWorkflow": true
     }
    },
-   "id": "78edea32-db3e-4bb5-b649-a13692cb1f4a",
+   "id": "aa63ff7d-50dd-4428-901d-ccca4fa5090b",
    "name": "Analyst Agents",
    "type": "n8n-nodes-base.executeWorkflow",
    "typeVersion": 1.3,
@@ -194,7 +194,7 @@
    "parameters": {
     "jsCode": "const gem = (system, user, json = true, temperature = 0.2) => ({ systemInstruction: { parts: [{ text: system }] },\n  contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: { temperature, ...(json ? { responseMimeType: 'application/json' } : {}) } });\n\nconst steps = $('Steps').all().map(i => i.json), got = $input.all().map(i => i.json), P = $('Plan Request').first().json;\nconst findings = steps.map((s, i) => ({ step: s.step, question: s.question, why: s.why, answer: got[i]?.answer || '', rows: (got[i]?.rows || []).slice(0, 15), sql: got[i]?.sql || '' }));\nconst lang = P.lang === 'ar' ? 'Arabic' : 'English';\nconst system = `You are the writer in an analyst team. Write a short brief in ${lang} for the business owner who asked the question.\nUse ONLY numbers that appear in the findings. JSON only: {\"headline\": \"...\", \"points\": [\"...\", \"...\"], \"recommendation\": \"...\", \"caveat\": \"...\"}`;\nreturn [{ json: { findings, body: gem(system, `Question: ${P.question}\\nFindings: ${JSON.stringify(findings)}`, true, 0.3) } }];"
    },
-   "id": "aa792432-ea11-421b-8d39-1026e53e0b57",
+   "id": "54755fae-bde6-4f3c-ab55-ada9e127d76e",
    "name": "Writer Request",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -216,7 +216,7 @@
      "timeout": 120000
     }
    },
-   "id": "ab3e353a-f7e6-492c-9c33-43cf702caf5b",
+   "id": "94a726af-e760-433c-9b86-65d15a2dda37",
    "name": "Writer",
    "type": "n8n-nodes-base.httpRequest",
    "typeVersion": 4.2,
@@ -238,7 +238,7 @@
    "parameters": {
     "jsCode": "const text = r => (r?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();\nconst pj = s => { try { return JSON.parse(String(s).replace(/^```(json)?|```$/g, '').trim()); } catch (e) { return null; } };\nconst lit = v => v === null || v === undefined ? 'null' : '$T$' + String(v).replace(/\\$/g, '＄') + '$T$';\nconst jlit = v => lit(JSON.stringify(v ?? null)) + '::jsonb';\n\n// Every number in the brief must appear (rounded) somewhere in the analysts' results.\nconst brief = pj(text($json)) || {}, F = $('Writer Request').first().json.findings, P = $('Plan Request').first().json;\nconst pool = []; const walk = v => { if (v && typeof v === 'object') Object.values(v).forEach(walk); else { const n = Number(v); if (Number.isFinite(n)) pool.push(n); } };\nF.forEach(f => walk(f.rows));\nconst words = [brief.headline, ...(brief.points || []), brief.recommendation].join(' ');\nconst nums = (words.match(/\\d[\\d,]*\\.?\\d*/g) || []).map(s => Number(s.replace(/,/g, ''))).filter(n => n >= 10 && !(n >= 2009 && n <= 2012));\nconst ok = n => pool.some(p => Math.abs(Math.abs(p) - n) <= Math.max(1, n * 0.01) || Math.abs(Math.abs(p) * 100 - n) <= 1);\nconst unchecked = nums.filter(n => !ok(n));\nconst report = { question: P.question, lang: P.lang, ...brief, findings: F, fact_check: { numbers: nums.length, verified: nums.length - unchecked.length, unverified: unchecked } };\nreturn [{ json: { report, sql: `insert into app.audit_log (actor, action, detail) values ('wf08', 'team_report', ${jlit({ question: P.question, steps: F.length, unverified: unchecked.length })})` } }];"
    },
-   "id": "8b8781a2-7780-4a58-b541-1ff18085e3d0",
+   "id": "7fa0be85-7020-45fa-b651-54c05bdb71bf",
    "name": "Fact Check",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -253,7 +253,7 @@
     "query": "={{ $json.sql }}",
     "options": {}
    },
-   "id": "1ac3cc4b-8cf6-4197-b76d-d06310c7ebc9",
+   "id": "de246f8b-4b64-4d2e-8ede-955b4fbdf469",
    "name": "Log Report",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -277,7 +277,7 @@
    "parameters": {
     "jsCode": "return [{ json: $('Fact Check').first().json.report }];"
    },
-   "id": "5164a95f-35b4-4ba8-9662-1ec993aa4cb0",
+   "id": "5d10be8c-ea34-4403-9c67-b00bd2eeaabe",
    "name": "Report Out",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -301,7 +301,7 @@
      }
     }
    },
-   "id": "1706bad8-35ea-4d01-8473-e5681ca4600d",
+   "id": "507bde45-394f-4ee2-a25f-595c35348d03",
    "name": "Send Report",
    "type": "n8n-nodes-base.respondToWebhook",
    "typeVersion": 1.1,
@@ -314,7 +314,7 @@
    "parameters": {
     "jsCode": "return [{ json: { error: $json.skip } }];"
    },
-   "id": "a458ffda-291b-45d8-a418-cf7fd6e2441c",
+   "id": "70793726-8bdd-4748-9e13-0d3cbee303a9",
    "name": "Team Busy",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -338,7 +338,7 @@
      }
     }
    },
-   "id": "97216789-6548-479d-9c2b-e8519e65dd8d",
+   "id": "7182d02a-412c-4547-bdd6-63ad70076f0b",
    "name": "Send Busy",
    "type": "n8n-nodes-base.respondToWebhook",
    "typeVersion": 1.1,

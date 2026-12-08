@@ -17,7 +17,7 @@
     },
     "options": {}
    },
-   "id": "b947f6e4-86bf-4358-b968-c233c51b2475",
+   "id": "12886e64-753d-400e-a155-f062f5a23e86",
    "name": "Load a Sales File",
    "type": "n8n-nodes-base.formTrigger",
    "typeVersion": 2.5,
@@ -25,13 +25,13 @@
     0,
     0
    ],
-   "webhookId": "770cea8a-b81d-4912-93e1-7017bbadee5a"
+   "webhookId": "e75f07d4-665c-4f21-a985-b96e1aef06c8"
   },
   {
    "parameters": {
     "jsCode": "const url = String($json['CSV link'] || '').trim();\nconst ok = /^https:\\/\\/(raw\\.githubusercontent\\.com|gist\\.githubusercontent\\.com|docs\\.google\\.com)\\//.test(url);\nreturn [{ json: { url, ok, error: ok ? '' : 'Please use a GitHub raw, Gist or published Google Sheets CSV link.' } }];"
    },
-   "id": "bc3cff25-15ff-4163-b806-388edc68bd5b",
+   "id": "5cd2843a-c118-46b2-b702-bf1d0cb30c2d",
    "name": "Check Link",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -51,7 +51,7 @@
      },
      "conditions": [
       {
-       "id": "20417de5-769f-4ee7-987d-407b68922499",
+       "id": "115d9ab9-619a-4242-851c-d373982ddb44",
        "leftValue": "={{ $json.ok }}",
        "rightValue": "",
        "operator": {
@@ -65,7 +65,7 @@
     },
     "options": {}
    },
-   "id": "86634c4a-ab34-4dee-a3e2-4e45c86dcd42",
+   "id": "22f42054-7976-4ae1-9aff-334322ed6178",
    "name": "Link OK?",
    "type": "n8n-nodes-base.if",
    "typeVersion": 2.3,
@@ -86,7 +86,7 @@
      "timeout": 30000
     }
    },
-   "id": "2f559583-468a-46b1-8433-ddc0b4d8f5fc",
+   "id": "5f314c94-0044-471a-bd48-2cf7d68a13fd",
    "name": "Download File",
    "type": "n8n-nodes-base.httpRequest",
    "typeVersion": 4.2,
@@ -102,7 +102,7 @@
     "query": "select (select json_agg(stock_code) from core.products) as products, (select json_agg(customer_id) from core.customers) as customers, (select max(invoice_date)::text from core.invoice_lines) as last_day",
     "options": {}
    },
-   "id": "252e73d1-d8c2-4844-8c92-1d8b5343eda6",
+   "id": "67890b26-874c-40e4-befd-d32380d9cc94",
    "name": "Known Codes",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -126,7 +126,7 @@
    "parameters": {
     "jsCode": "const lit = v => v === null || v === undefined ? 'null' : '$T$' + String(v).replace(/\\$/g, '＄') + '$T$';\nconst jlit = v => lit(JSON.stringify(v ?? null)) + '::jsonb';\n\n// Quality checks: columns, types, dates, prices, duplicates inside the file and against data already loaded.\nconst raw = String($('Download File').first().json.data || '');\nconst K = $json, products = new Set(K.products || []), customers = new Set((K.customers || []).map(String));\nconst parse = line => { const out = []; let cur = '', q = false; for (let i = 0; i < line.length; i++) { const c = line[i];\n  if (q) { if (c === '\"' && line[i + 1] === '\"') { cur += '\"'; i++; } else if (c === '\"') q = false; else cur += c; }\n  else if (c === '\"') q = true; else if (c === ',') { out.push(cur); cur = ''; } else cur += c; } out.push(cur); return out.map(s => s.trim()); };\nconst lines = raw.split(/\\r?\\n/).filter(l => l.trim());\nconst head = (lines.shift() || '').toLowerCase().split(',').map(s => s.trim());\nconst need = ['invoice', 'stock_code', 'quantity', 'unit_price', 'invoice_ts', 'customer_id', 'country'];\nconst missing = need.filter(c => !head.includes(c));\nif (!raw || missing.length) return [{ json: { fatal: !raw ? 'The file could not be downloaded.' : 'Missing columns: ' + missing.join(', ') } }];\nconst ix = Object.fromEntries(need.map(c => [c, head.indexOf(c)]));\nconst FEES = { POST: 'postage', DOT: 'postage', C2: 'carriage', D: 'discount', B: 'bad_debt', 'BANK CHARGES': 'bank_charges', AMAZONFEE: 'marketplace_fee', M: 'manual', S: 'sample', ADJUST: 'adjustment' };\nconst seen = new Set(), good = [], issues = {}; const bump = k => issues[k] = (issues[k] || 0) + 1;\nlet newProducts = 0, newCustomers = 0;\nfor (const line of lines.slice(0, 20000)) { const r = parse(line), g = c => r[ix[c]] ?? '';\n  const inv = g('invoice'), code = g('stock_code').toUpperCase(), qty = Number(g('quantity')), price = Number(g('unit_price')), ts = g('invoice_ts'), cust = g('customer_id'), country = g('country');\n  if (!inv || !code || !country) { bump('missing values'); continue; }\n  if (!Number.isInteger(qty) || qty === 0) { bump('bad quantity'); continue; }\n  if (!Number.isFinite(price) || price < 0) { bump('negative or bad price'); continue; }\n  if (!/^\\d{4}-\\d{2}-\\d{2}[ T]\\d{2}:\\d{2}/.test(ts) || isNaN(Date.parse(ts.replace(' ', 'T')))) { bump('bad timestamp'); continue; }\n  if (cust && !/^\\d+$/.test(cust)) { bump('bad customer id'); continue; }\n  const key = [inv, code, qty, price, ts, cust].join('|'); if (seen.has(key)) { bump('duplicate line'); continue; } seen.add(key);\n  if (!products.has(code) && !FEES[code]) newProducts++;\n  if (cust && !customers.has(cust)) newCustomers++;\n  const type = inv.startsWith('C') ? 'cancellation' : inv.startsWith('A') ? 'adjustment' : 'sale';\n  good.push({ i: inv, s: code, q: qty, u: price, a: Math.round(qty * price * 100) / 100, t: ts.replace('T', ' ').slice(0, 16), c: cust ? Number(cust) : null, k: country, l: FEES[code] || 'product', v: type }); }\nconst rejected = Object.values(issues).reduce((a, b) => a + b, 0);\nconst quality = { total: lines.length, good: good.length, rejected, issues, new_products: newProducts, new_customers: newCustomers,\n  first: good.map(r => r.t).sort()[0] || null, last: good.map(r => r.t).sort().slice(-1)[0] || null, score: lines.length ? Math.round(good.length / lines.length * 100) : 0 };\nif (!good.length) return [{ json: { fatal: 'No usable rows were found.', quality } }];\nconst url = $('Check Link').first().json.url;\nconst sql = `with r as (insert into app.pipeline_runs (source_url, rows, quality, status, token) values (${lit(url)}, ${good.length}, ${jlit(quality)}, 'awaiting_approval', md5(random()::text || clock_timestamp()::text)) returning run_id, token),\ns as (insert into app.staging_lines (invoice, stock_code, quantity, unit_price, line_amount, invoice_ts, invoice_date, customer_id, country, line_type, invoice_type, run_id)\n  select i, s, q, u, a, t, t::date, c, k, l, v, (select run_id from r) from json_to_recordset(${lit(JSON.stringify(good))}::json) as x(i text, s text, q int, u numeric, a numeric, t timestamp, c int, k text, l text, v text) returning 1),\nd as (insert into app.decisions (kind, title, payload, token, expires_at) select 'pipeline_load', ${lit(`Load ${good.length} new sales lines`)}, jsonb_build_object('run_id', run_id, 'quality', ${jlit(quality)}), token, now() + interval '72 hours' from r returning decision_id, token)\nselect (select run_id from r) as run_id, (select count(*) from s) as staged, decision_id, token from d`;\nreturn [{ json: { sql, quality } }];"
    },
-   "id": "1b94b4c8-accc-4a9b-9be1-5e6a589a4b2b",
+   "id": "18538186-8bb6-426d-bc7f-82059876c783",
    "name": "Validate Rows",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -146,7 +146,7 @@
      },
      "conditions": [
       {
-       "id": "b0596f4f-64e2-4b14-b0ef-6aee2dc05510",
+       "id": "5b2bf816-c431-47a8-a4e4-b8c5f0a60d9b",
        "leftValue": "={{ !$json.fatal }}",
        "rightValue": "",
        "operator": {
@@ -160,7 +160,7 @@
     },
     "options": {}
    },
-   "id": "c569021e-59f2-459e-aefd-159a604316fa",
+   "id": "f020203d-3c7e-483c-a943-22b413c61624",
    "name": "Usable?",
    "type": "n8n-nodes-base.if",
    "typeVersion": 2.3,
@@ -175,7 +175,7 @@
     "query": "={{ $json.sql }}",
     "options": {}
    },
-   "id": "06bc6c8a-51b0-4f93-b419-8ff880580026",
+   "id": "53595b20-9795-4c61-ac7b-453e0c2fb526",
    "name": "Stage Rows",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -200,7 +200,7 @@
     "query": "select key, value from app.settings",
     "options": {}
    },
-   "id": "cb9fee28-8532-4955-8e04-cc95799d3f92",
+   "id": "8a29c3a0-9d2a-4e2f-8939-a4d00045c751",
    "name": "Settings",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -224,7 +224,7 @@
    "parameters": {
     "jsCode": "const S = Object.fromEntries($('Settings').all().map(i => [i.json.key, i.json.value]));\nconst esc = s => String(s ?? '').replace(/[&<>\"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\nconst mail = (title, body) => `<div style=\"font-family:Segoe UI,Arial,sans-serif;max-width:640px;margin:auto;color:#1d2433\">\n<div style=\"background:#0f2a2e;color:#f4efe3;padding:18px 22px;border-radius:10px 10px 0 0\"><div style=\"font-size:12px;letter-spacing:2px;color:#e7b65b\">BASIRA · بصيرة</div>\n<div style=\"font-size:20px;font-weight:600;margin-top:4px\">${esc(title)}</div></div>\n<div style=\"border:1px solid #e4dfd2;border-top:0;padding:18px 22px;border-radius:0 0 10px 10px;line-height:1.55\">${body}</div>\n<div style=\"font-size:11px;color:#8a8f98;margin-top:10px;text-align:center\">Basira replays the UCI Online Retail II dataset (CC BY 4.0, Chen 2012) on a business clock. OMNA Automation Studio portfolio project.</div></div>`;\nconst table = (cols, rows) => `<table style=\"border-collapse:collapse;width:100%;font-size:13px\"><tr>${cols.map(c => `<th style=\"text-align:left;border-bottom:2px solid #0f2a2e;padding:5px\">${esc(c)}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(v => `<td style=\"border-bottom:1px solid #eee;padding:5px\">${esc(v)}</td>`).join('')}</tr>`).join('')}</table>`;\n\nconst st = $('Stage Rows').first().json, q = $('Validate Rows').first().json.quality;\nconst link = `${S.webhook_base}/basira-decision?token=${st.token}`;\nconst html = mail('New sales file waiting for approval', `<p>${q.good} of ${q.total} lines passed the checks (quality score ${q.score}%). They are staged and will not touch the main tables until you approve.</p>`\n  + table(['Check', 'Lines'], Object.entries(q.issues).map(([k, v]) => [k, v]).concat([['new products', q.new_products], ['new customers', q.new_customers]]))\n  + `<p>Dates: ${esc(q.first)} to ${esc(q.last)}</p><p><a href=\"${link}\" style=\"background:#0f2a2e;color:#f4efe3;padding:10px 16px;border-radius:6px;text-decoration:none\">Review and approve</a></p>`);\nreturn [{ json: { email: S.owner_email, chat: S.telegram_chat_id, subject: `Basira · approve ${q.good} new sales lines?`, html, tg: `<b>Basira pipeline</b>\\n${q.good}/${q.total} lines staged (quality ${q.score}%).\\nApprove: ${link}`, link } }];"
    },
-   "id": "c9847547-4fb3-45bf-bcae-7cec49e8aadf",
+   "id": "feda7c9c-84b8-4db3-b09f-c84940a5e293",
    "name": "Approval Message",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -243,7 +243,7 @@
      "appendAttribution": false
     }
    },
-   "id": "0fd076b2-d04a-49cf-a8fe-bd0443bc1689",
+   "id": "c94cf373-57f5-45bf-bad8-d0715217052a",
    "name": "Approval Email",
    "type": "n8n-nodes-base.gmail",
    "typeVersion": 2.1,
@@ -270,7 +270,7 @@
      },
      "conditions": [
       {
-       "id": "8c16a49b-d660-4663-a69a-30b2bef5dd41",
+       "id": "f8ed2604-8b45-416f-a0ff-dbeb8f716dac",
        "leftValue": "={{ !!$('Approval Message').first().json.chat && !!$('Approval Message').first().json.tg }}",
        "rightValue": "",
        "operator": {
@@ -284,7 +284,7 @@
     },
     "options": {}
    },
-   "id": "25ba7d8e-6d80-454e-92fb-6d94a290587f",
+   "id": "738dc6b6-1614-45af-bf5f-afa609eec81d",
    "name": "Approval Telegram Set?",
    "type": "n8n-nodes-base.if",
    "typeVersion": 2.3,
@@ -302,7 +302,7 @@
      "parse_mode": "HTML"
     }
    },
-   "id": "85e998fa-16af-490f-9704-05af71ebc1a8",
+   "id": "56921374-3a20-4481-8228-f00d7745786e",
    "name": "Approval Telegram",
    "type": "n8n-nodes-base.telegram",
    "typeVersion": 1.2,
@@ -324,7 +324,7 @@
     "completionMessage": "={{ $('Validate Rows').first().json.quality.good + ' of ' + $('Validate Rows').first().json.quality.total + ' lines passed (quality ' + $('Validate Rows').first().json.quality.score + '%). An approval link was sent by email. Nothing reaches the main tables until it is approved.' }}",
     "options": {}
    },
-   "id": "067388bc-725e-41a0-afb1-1c638f72805e",
+   "id": "403c49a7-c9fe-48f8-8213-23db6cd1ff3e",
    "name": "Show Staged",
    "type": "n8n-nodes-base.form",
    "typeVersion": 2.5,
@@ -340,7 +340,7 @@
     "completionMessage": "={{ $json.fatal || $json.error }}",
     "options": {}
    },
-   "id": "78d0f6f0-fd69-4095-b44f-1d772e1583d7",
+   "id": "35f84be2-f2e4-47a3-a958-7a2213dafd89",
    "name": "Show Problem",
    "type": "n8n-nodes-base.form",
    "typeVersion": 2.5,

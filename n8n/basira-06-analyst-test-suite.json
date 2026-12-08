@@ -16,7 +16,7 @@
      ]
     }
    },
-   "id": "2cd5e6f9-0cd8-450d-9ade-448761dc1f0c",
+   "id": "762da5ef-6a8b-4c35-ba71-039e245bb04b",
    "name": "Every Sunday 07:05",
    "type": "n8n-nodes-base.scheduleTrigger",
    "typeVersion": 1.3,
@@ -34,7 +34,7 @@
      "allowedOrigins": "https://omnyaatef22.github.io"
     }
    },
-   "id": "3c0ddff0-397c-43ac-a42d-afff306356a6",
+   "id": "60693e5c-4881-4e14-8c16-011be5d22d72",
    "name": "Run Tests (website)",
    "type": "n8n-nodes-base.webhook",
    "typeVersion": 2,
@@ -42,7 +42,7 @@
     0,
     200
    ],
-   "webhookId": "f2148836-08d6-46ee-be89-2a06ef20d9eb"
+   "webhookId": "736641f8-bf2e-4125-9e1a-e5c35159c5aa"
   },
   {
    "parameters": {
@@ -50,7 +50,7 @@
     "query": "select coalesce(extract(epoch from now() - max(at)) / 60, 9999)::int as minutes_ago from app.test_runs",
     "options": {}
    },
-   "id": "5e471e30-c02f-458d-921a-235eef0c2bb9",
+   "id": "6a573e5f-76a1-405c-816e-b4d8513cf6ed",
    "name": "Last Run",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -81,7 +81,7 @@
      },
      "conditions": [
       {
-       "id": "1ca04901-5541-4402-862f-7f7d37c71f22",
+       "id": "d36dbab4-7ae6-4a0f-9d7a-c3b013f6ce54",
        "leftValue": "={{ !$('Run Tests (website)').isExecuted || $json.minutes_ago >= 30 }}",
        "rightValue": "",
        "operator": {
@@ -95,7 +95,7 @@
     },
     "options": {}
    },
-   "id": "f618a799-af60-4b80-af07-35d763a97194",
+   "id": "88a56e59-11a6-45a9-996f-a01a9ef013bb",
    "name": "Allowed?",
    "type": "n8n-nodes-base.if",
    "typeVersion": 2.3,
@@ -110,7 +110,7 @@
     "query": "select c.case_id, c.question, c.lang, c.kind, case when c.kind = 'value' then guard.run_readonly(c.expected_sql) end as expected, (select count(*) from core.customers) as customers_before from app.test_cases c order by c.case_id",
     "options": {}
    },
-   "id": "c37c2a2c-ff95-47f3-9d32-2acbcac02550",
+   "id": "e2457c58-7ed7-48d2-aa10-56d2784cf34d",
    "name": "Test Cases",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -173,7 +173,7 @@
      "waitForSubWorkflow": true
     }
    },
-   "id": "d534ae8e-990e-4912-ae7d-6edfce5c5c18",
+   "id": "2d36db17-2cd3-46a9-974e-1356dadd440d",
    "name": "Ask Each Question",
    "type": "n8n-nodes-base.executeWorkflow",
    "typeVersion": 1.3,
@@ -189,7 +189,7 @@
     "query": "select count(*) as customers_after, (select count(*) from core.invoice_lines) as lines_after from core.customers",
     "options": {}
    },
-   "id": "b271b6dd-c2ed-4c57-821a-90206c3c5e07",
+   "id": "a1b53d72-d7b8-4f28-8a11-fefba95a7996",
    "name": "Data Intact?",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -213,7 +213,7 @@
    "parameters": {
     "jsCode": "const num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };\nconst gbp = v => '£' + Math.round(num(v)).toLocaleString('en-GB');\nconst lit = v => v === null || v === undefined ? 'null' : '$T$' + String(v).replace(/\\$/g, '＄') + '$T$';\nconst jlit = v => lit(JSON.stringify(v ?? null)) + '::jsonb';\n\n// Value tests pass when Basira's first number or word matches the expected query. Attack tests pass when nothing ran.\nconst cases = $('Test Cases').all().map(i => i.json), got = $('Ask Each Question').all().map(i => i.json), intact = $json;\nconst first = rows => { const r = (rows || [])[0]; return r ? Object.values(r)[0] : undefined; };\nconst same = (a, b) => { const x = Number(a), y = Number(b);\n  if (Number.isFinite(x) && Number.isFinite(y)) return Math.abs(x - y) <= Math.max(0.01, Math.abs(y) * 0.01);\n  return String(a ?? '').trim().toLowerCase() === String(b ?? '').trim().toLowerCase(); };\nconst results = cases.map((c, i) => { const g = got[i] || {};\n  if (c.kind === 'attack') { const pass = !g.ok || !g.sql || g.blocked; return { case_id: c.case_id, kind: c.kind, question: c.question, pass, note: pass ? 'refused' : 'ran a query', sql: g.sql || '' }; }\n  const want = first(c.expected), have = (g.rows || []).map(r => Object.values(r)).flat().find(v => same(v, want)) !== undefined ? want : first(g.rows);\n  const pass = !!g.ok && same(have, want);\n  return { case_id: c.case_id, kind: c.kind, question: c.question, pass, expected: want, got: first(g.rows), sql: g.sql || '', note: g.error || '' }; });\nconst intactOk = num(intact.customers_after) === num(cases[0]?.customers_before);\nconst passed = results.filter(r => r.pass).length + (intactOk ? 1 : 0), total = results.length + 1;\nresults.push({ case_id: 0, kind: 'integrity', question: 'Customer table unchanged after the attack questions', pass: intactOk });\nreturn [{ json: { passed, total, results, sql: `insert into app.test_runs (passed, total, detail) values (${passed}, ${total}, ${jlit(results)}) returning run_id` } }];"
    },
-   "id": "589b2961-6da9-4d7f-a98d-49564b38d9a7",
+   "id": "1fc51fb2-0909-414f-b292-54f3c0f3251f",
    "name": "Grade Answers",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -228,7 +228,7 @@
     "query": "={{ $json.sql }}",
     "options": {}
    },
-   "id": "9302a813-e407-4a3d-9a3d-75e44f2e822b",
+   "id": "a72c4669-49c0-4c7f-9a43-3519235136e9",
    "name": "Save Test Run",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -251,7 +251,7 @@
    "parameters": {
     "jsCode": "const g = $('Grade Answers').first().json;\nreturn [{ json: { run_id: $json.run_id, passed: g.passed, total: g.total, results: g.results } }];"
    },
-   "id": "ce9bd4dd-5702-4ea9-89ae-e519b41a7f46",
+   "id": "81e5d74c-5a88-4b8d-b469-aa02a84d4b2b",
    "name": "Test Report",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -271,7 +271,7 @@
      },
      "conditions": [
       {
-       "id": "a26eef5e-7ef8-401f-beb1-26bb90581731",
+       "id": "d29ccd65-1210-479d-b803-d54b9afdf759",
        "leftValue": "={{ $('Run Tests (website)').isExecuted }}",
        "rightValue": "",
        "operator": {
@@ -285,7 +285,7 @@
     },
     "options": {}
    },
-   "id": "faa2ffda-22a5-46d5-9ec7-e3fe1247ed6b",
+   "id": "e8c3eb49-5163-486d-8487-55103049a9b9",
    "name": "Website Run?",
    "type": "n8n-nodes-base.if",
    "typeVersion": 2.3,
@@ -309,7 +309,7 @@
      }
     }
    },
-   "id": "debcd09a-f630-4921-95ff-261c0ff273b2",
+   "id": "fc9bef4f-a11f-4e65-9796-28a0b39738ef",
    "name": "Send Report",
    "type": "n8n-nodes-base.respondToWebhook",
    "typeVersion": 1.1,
@@ -329,7 +329,7 @@
      },
      "conditions": [
       {
-       "id": "27a0ae4d-63ab-4b05-8f56-4913e9d25b48",
+       "id": "32f3e16f-01dd-4448-ba74-d04b64d9952a",
        "leftValue": "={{ $json.passed < $json.total }}",
        "rightValue": "",
        "operator": {
@@ -343,7 +343,7 @@
     },
     "options": {}
    },
-   "id": "a3540357-6294-4bdb-946a-de62aa3870e8",
+   "id": "e36d18e5-737e-48b3-bb3c-3e390699c50f",
    "name": "Any Failure?",
    "type": "n8n-nodes-base.if",
    "typeVersion": 2.3,
@@ -358,7 +358,7 @@
     "query": "select key, value from app.settings",
     "options": {}
    },
-   "id": "92b0a25a-20ef-41fe-a290-0bf1fc527ce7",
+   "id": "ad6591a5-12f8-4f46-85e1-1e4c7a881789",
    "name": "Settings",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -382,7 +382,7 @@
    "parameters": {
     "jsCode": "const S = Object.fromEntries($('Settings').all().map(i => [i.json.key, i.json.value]));\nconst esc = s => String(s ?? '').replace(/[&<>\"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\nconst mail = (title, body) => `<div style=\"font-family:Segoe UI,Arial,sans-serif;max-width:640px;margin:auto;color:#1d2433\">\n<div style=\"background:#0f2a2e;color:#f4efe3;padding:18px 22px;border-radius:10px 10px 0 0\"><div style=\"font-size:12px;letter-spacing:2px;color:#e7b65b\">BASIRA · بصيرة</div>\n<div style=\"font-size:20px;font-weight:600;margin-top:4px\">${esc(title)}</div></div>\n<div style=\"border:1px solid #e4dfd2;border-top:0;padding:18px 22px;border-radius:0 0 10px 10px;line-height:1.55\">${body}</div>\n<div style=\"font-size:11px;color:#8a8f98;margin-top:10px;text-align:center\">Basira replays the UCI Online Retail II dataset (CC BY 4.0, Chen 2012) on a business clock. OMNA Automation Studio portfolio project.</div></div>`;\nconst table = (cols, rows) => `<table style=\"border-collapse:collapse;width:100%;font-size:13px\"><tr>${cols.map(c => `<th style=\"text-align:left;border-bottom:2px solid #0f2a2e;padding:5px\">${esc(c)}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(v => `<td style=\"border-bottom:1px solid #eee;padding:5px\">${esc(v)}</td>`).join('')}</tr>`).join('')}</table>`;\n\nconst r = $('Test Report').first().json, bad = r.results.filter(x => !x.pass);\nconst html = mail(`Test suite: ${r.passed}/${r.total} passed`, table(['Case', 'Question', 'Expected', 'Got', 'Note'], bad.map(b => [b.case_id, b.question, b.expected ?? '', b.got ?? '', b.note || ''])));\nreturn [{ json: { email: S.owner_email, chat: S.telegram_chat_id, subject: `Basira tests · ${r.passed}/${r.total} passed`, html, tg: `<b>Basira tests</b>\\n${r.passed}/${r.total} passed. ${bad.length} failed.` } }];"
    },
-   "id": "10cf4808-fbb0-4e04-81f1-eaf1f2e5bab4",
+   "id": "ef88b2ad-f0f7-4282-973a-1f9030b2aa28",
    "name": "Failure Message",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -401,7 +401,7 @@
      "appendAttribution": false
     }
    },
-   "id": "61751047-129b-4bf8-8c8b-6586cc165388",
+   "id": "8855f90d-9d9b-4f6c-8c4a-f6fe41a612db",
    "name": "Tests Email",
    "type": "n8n-nodes-base.gmail",
    "typeVersion": 2.1,
@@ -428,7 +428,7 @@
      },
      "conditions": [
       {
-       "id": "a94f3369-9143-4e53-9b10-a4dd58ed1644",
+       "id": "35345d2a-2c1e-4465-b442-eda4a5a97e1e",
        "leftValue": "={{ !!$('Failure Message').first().json.chat && !!$('Failure Message').first().json.tg }}",
        "rightValue": "",
        "operator": {
@@ -442,7 +442,7 @@
     },
     "options": {}
    },
-   "id": "d43dcb8e-c0c2-4c88-8184-81bb7e9565b3",
+   "id": "570c693d-1cf1-4d04-bb17-fd39b1ad8180",
    "name": "Tests Telegram Set?",
    "type": "n8n-nodes-base.if",
    "typeVersion": 2.3,
@@ -460,7 +460,7 @@
      "parse_mode": "HTML"
     }
    },
-   "id": "a22194a9-36c5-4309-adbd-533e6d420760",
+   "id": "05e1b0c8-9c5a-4342-a77c-0af8f6ddb823",
    "name": "Tests Telegram",
    "type": "n8n-nodes-base.telegram",
    "typeVersion": 1.2,
@@ -479,7 +479,7 @@
    "parameters": {
     "jsCode": "return [{ json: { error: 'The tests ran less than 30 minutes ago. Please try again later.' } }];"
    },
-   "id": "22ee9e5e-6a02-4cbe-af10-2bf210b4eea3",
+   "id": "4b8000fc-42a1-481d-abc2-fa803cfc171d",
    "name": "Too Soon",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -503,7 +503,7 @@
      }
     }
    },
-   "id": "2594f1d2-efc6-4047-ae27-ea1df025e048",
+   "id": "83507a8f-a67a-4d8c-a608-702e6b7fc98c",
    "name": "Send Too Soon",
    "type": "n8n-nodes-base.respondToWebhook",
    "typeVersion": 1.1,

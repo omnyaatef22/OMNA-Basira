@@ -10,7 +10,7 @@
      "allowedOrigins": "https://omnyaatef22.github.io"
     }
    },
-   "id": "ec8a4f57-42ec-44d2-8f72-207223d66664",
+   "id": "578dba3d-b4c9-448e-91d7-aa7b40595859",
    "name": "Scenario (website)",
    "type": "n8n-nodes-base.webhook",
    "typeVersion": 2,
@@ -18,13 +18,13 @@
     0,
     0
    ],
-   "webhookId": "59e39ea8-e6b1-417d-ad27-88ce0795a9c2"
+   "webhookId": "8b45582d-babd-4db9-b1be-720853380b2f"
   },
   {
    "parameters": {
     "jsCode": "const b = $json.body || {}, clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, Number(v) || 0));\nconst s = { price_pct: clamp(b.price_pct, -30, 30), discount_pct: clamp(b.discount_pct, 0, 30), retention_pct: clamp(b.retention_pct, 0, 50),\n  country: String(b.country || '').replace(/[^A-Za-z .'-]/g, '').slice(0, 40), lang: b.lang === 'ar' ? 'ar' : 'en' };\nreturn [{ json: s }];"
    },
-   "id": "08aa82ba-9ab5-45ec-b037-fbcf727106a3",
+   "id": "5845e6f4-106c-4eba-87d4-1e99b764998c",
    "name": "Read Scenario",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -39,7 +39,7 @@
     "query": "=with d as (select app.business_date() as today), l as (select l.* from core.invoice_lines l, d where l.invoice_date > d.today - 90 and l.invoice_date <= d.today and l.line_type = 'product' and l.invoice_type = 'sale'{{ $json.country ? \" and l.country = '\" + $json.country.replace(/'/g, \"''\") + \"'\" : '' }})\nselect round(sum(line_amount)) as revenue_90d, sum(quantity) as units_90d, count(distinct invoice) as orders_90d, count(distinct customer_id) as customers_90d,\n (select value from analytics.model_runs where model = 'pricing' and metric = 'median_elasticity' order by at desc limit 1) as elasticity,\n (select sum(monetary) from analytics.churn_scores where segment = 'at_risk' and scored_at = (select max(scored_at) from analytics.churn_scores){{ $json.country ? \" and customer_id in (select customer_id from core.customers where country = '\" + $json.country.replace(/'/g, \"''\") + \"')\" : '' }}) as at_risk_value from l",
     "options": {}
    },
-   "id": "abef9a55-45a0-47da-8e89-8eea768946ae",
+   "id": "3670bb50-9721-474f-ae55-621009e941a1",
    "name": "Baseline",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -62,7 +62,7 @@
    "parameters": {
     "jsCode": "const num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };\nconst gbp = v => '£' + Math.round(num(v)).toLocaleString('en-GB');\n\n// Constant-elasticity demand: units change by (1 + price change) ^ elasticity. Discounts act as a price cut on the share of orders that use them.\nconst s = $('Read Scenario').first().json, B = $json;\nconst e = Math.min(-0.5, Math.max(-2.5, num(B.elasticity, -1.2)));\nconst R = num(B.revenue_90d), U = num(B.units_90d), p = s.price_pct / 100, dsc = s.discount_pct / 100, share = 0.35;\nconst priceEff = Math.pow(1 + p, 1 + e) - 1;                                  // revenue change from the list price move\nconst discEff = share * (Math.pow(1 - dsc, 1 + e) - 1);                         // revenue change on orders that take the discount\nconst retained = num(B.at_risk_value) * (s.retention_pct / 100) / 4;           // a quarter of a year of at-risk spend kept\nconst newRev = R * (1 + priceEff) * (1 + discEff) + retained;\nconst units = U * Math.pow(1 + p, e) * (1 + share * (Math.pow(1 - dsc, e) - 1));\nreturn [{ json: { scenario: s, elasticity: Math.round(e * 100) / 100, baseline: { revenue_90d: R, units_90d: U, orders_90d: num(B.orders_90d), at_risk_value: num(B.at_risk_value) },\n  result: { revenue_90d: Math.round(newRev), revenue_change: Math.round(newRev - R), revenue_change_pct: R ? Math.round((newRev - R) / R * 1000) / 10 : 0, units_90d: Math.round(units),\n    from_price: Math.round(R * priceEff), from_discount: Math.round(R * (1 + priceEff) * discEff), from_retention: Math.round(retained) } } }];"
    },
-   "id": "b114a6f6-482e-4658-a9ee-309567ca9db1",
+   "id": "48b63803-f545-4e4f-9c82-1b2c94e74fd3",
    "name": "Simulate",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -75,7 +75,7 @@
    "parameters": {
     "jsCode": "const gem = (system, user, json = true, temperature = 0.2) => ({ systemInstruction: { parts: [{ text: system }] },\n  contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: { temperature, ...(json ? { responseMimeType: 'application/json' } : {}) } });\n\nconst x = $json, lang = x.scenario.lang === 'ar' ? 'Arabic' : 'English';\nconst system = `You are Basira. In ${lang}, explain this what-if result to a shop owner in 3 short sentences: what moves revenue most, and one risk of the assumption. Use only the numbers given. Money is GBP.`;\nreturn [{ json: { body: gem(system, JSON.stringify(x), false, 0.3) } }];"
    },
-   "id": "1b412202-1c6d-4072-8645-5bd96b0125a8",
+   "id": "0130d8e5-3f42-4e87-86f7-1754e5f1390b",
    "name": "Explain Request",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -97,7 +97,7 @@
      "timeout": 120000
     }
    },
-   "id": "1143aedd-51ad-4436-82d6-22409ff24043",
+   "id": "772d2082-9f51-418e-b3c4-efcd38285a73",
    "name": "Explain Scenario",
    "type": "n8n-nodes-base.httpRequest",
    "typeVersion": 4.2,
@@ -119,7 +119,7 @@
    "parameters": {
     "jsCode": "const text = r => (r?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();\nconst pj = s => { try { return JSON.parse(String(s).replace(/^```(json)?|```$/g, '').trim()); } catch (e) { return null; } };\nconst x = $('Simulate').first().json;\nreturn [{ json: { ...x, explanation: text($json) || '' } }];"
    },
-   "id": "cb6c2c37-f105-4ebd-9ca9-bffa0d4b53a3",
+   "id": "e92aa51b-1944-4dc4-be1e-48951105dcc9",
    "name": "Scenario Answer",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -143,7 +143,7 @@
      }
     }
    },
-   "id": "467da803-9a36-4cd7-9263-4d03bc2ae268",
+   "id": "9be9aeb4-4bf7-48de-aa8d-ad79c2f16267",
    "name": "Send Scenario",
    "type": "n8n-nodes-base.respondToWebhook",
    "typeVersion": 1.1,

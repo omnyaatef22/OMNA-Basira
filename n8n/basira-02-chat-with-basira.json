@@ -14,7 +14,7 @@
      "loadPreviousSession": "notSupported"
     }
    },
-   "id": "bb32f7a8-4c5b-427c-b83c-9f0d9024645e",
+   "id": "61301140-2210-4df7-8430-b8be9276c817",
    "name": "Chat",
    "type": "@n8n/n8n-nodes-langchain.chatTrigger",
    "typeVersion": 1.1,
@@ -67,7 +67,7 @@
      "waitForSubWorkflow": true
     }
    },
-   "id": "308548db-6fb0-470a-8b15-2d6614f1b320",
+   "id": "13ed6c09-fa4d-424c-a19d-9acc8c887530",
    "name": "Ask the Analyst",
    "type": "n8n-nodes-base.executeWorkflow",
    "typeVersion": 1.3,
@@ -81,7 +81,7 @@
    "parameters": {
     "jsCode": "const num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };\nconst gbp = v => '£' + Math.round(num(v)).toLocaleString('en-GB');\n\n// Answer text plus a small table of the first rows, as markdown for the chat window.\nconst a = $json;\nlet out = a.answer || 'Sorry, something went wrong.';\nif (a.rows && a.rows.length && a.columns && a.columns.length) {\n  const cols = a.columns.slice(0, 5);\n  const fmt = v => typeof v === 'number' ? (Number.isInteger(v) ? v.toLocaleString('en-GB') : v.toLocaleString('en-GB', { maximumFractionDigits: 2 })) : String(v ?? '');\n  out += '\\n\\n| ' + cols.join(' | ') + ' |\\n|' + cols.map(() => '---').join('|') + '|\\n' + a.rows.slice(0, 10).map(r => '| ' + cols.map(c => fmt(r[c])).join(' | ') + ' |').join('\\n');\n  if (a.row_count > 10) out += `\\n\\n_${a.row_count} rows in total._`;\n}\nif (a.sql) out += '\\n\\n<details><summary>SQL</summary>\\n\\n```sql\\n' + a.sql + '\\n```\\n</details>';\nreturn [{ json: { output: out } }];"
    },
-   "id": "20db23c6-0711-4fb0-93ab-020990c09a12",
+   "id": "45cc9618-f503-4a51-be46-2d23cf5cedd4",
    "name": "Chat Reply",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,

@@ -13,7 +13,7 @@
      ]
     }
    },
-   "id": "f46ec4d6-c561-42b1-af20-13023a6a561b",
+   "id": "61c5f0f5-b941-4420-ae9f-2f85a5d8fd98",
    "name": "Every Day 10:10",
    "type": "n8n-nodes-base.scheduleTrigger",
    "typeVersion": 1.3,
@@ -28,7 +28,7 @@
     "query": "select decision_id, kind, title, payload, app.business_date(executed_at::date)::text as on_day\nfrom app.decisions where status = 'executed' and executed_at < now() - interval '14 days' and coalesce(result->>'measured_at', '') = '' and kind in ('price_change', 'recovery_campaign', 'pipeline_load') order by executed_at limit 20",
     "options": {}
    },
-   "id": "9da461a1-a3a1-4808-b6b1-7b19db132aad",
+   "id": "d210d1f4-16b5-456c-9e10-43117569c35c",
    "name": "Decisions to Measure",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -51,7 +51,7 @@
    "parameters": {
     "jsCode": "// One query per decision. The business clock replays history, so these numbers test whether Basira picked the right products and customers.\nreturn $input.all().map(i => i.json).filter(d => d.decision_id).map(d => { const id = Number(d.decision_id), day = String(d.on_day).replace(/[^0-9-]/g, '');\n  let m = `select jsonb_build_object('note', 'nothing to measure') as m`;\n  if (d.kind === 'price_change') m = `select jsonb_build_object('revenue_before', round(sum(line_amount) filter (where invoice_date > '${day}'::date - 14 and invoice_date <= '${day}'::date)),\n    'revenue_after', round(sum(line_amount) filter (where invoice_date > '${day}'::date and invoice_date <= '${day}'::date + 14)),\n    'units_before', sum(quantity) filter (where invoice_date > '${day}'::date - 14 and invoice_date <= '${day}'::date), 'units_after', sum(quantity) filter (where invoice_date > '${day}'::date and invoice_date <= '${day}'::date + 14)) as m\n    from core.invoice_lines where line_type = 'product' and invoice_type = 'sale' and stock_code in (select x->>'stock_code' from app.decisions, jsonb_array_elements(payload->'items') x where decision_id = ${id})`;\n  if (d.kind === 'recovery_campaign') m = `select jsonb_build_object('customers', count(*), 'came_back', count(*) filter (where back), 'win_back_rate', round(avg(back::int)::numeric, 3), 'revenue_after', round(coalesce(sum(spent), 0))) as m\n    from (select (x->>'customer_id')::int as customer_id, exists (select 1 from core.invoice_lines l where l.customer_id = (x->>'customer_id')::int and l.invoice_type = 'sale' and l.invoice_date > '${day}'::date and l.invoice_date <= '${day}'::date + 30) as back,\n      (select sum(line_amount) from core.invoice_lines l where l.customer_id = (x->>'customer_id')::int and l.invoice_type = 'sale' and l.line_type = 'product' and l.invoice_date > '${day}'::date and l.invoice_date <= '${day}'::date + 30) as spent\n      from app.decisions, jsonb_array_elements(payload->'customers') x where decision_id = ${id}) t`;\n  if (d.kind === 'pipeline_load') m = `select jsonb_build_object('staged', (select count(*) from app.staging_lines where run_id = (select (payload->>'run_id')::bigint from app.decisions where decision_id = ${id})),\n    'in_main_tables', (select count(*) from core.invoice_lines l join app.staging_lines s on s.invoice = l.invoice and s.stock_code = l.stock_code and s.invoice_ts = l.invoice_ts and s.quantity = l.quantity\n      where s.run_id = (select (payload->>'run_id')::bigint from app.decisions where decision_id = ${id}))) as m`;\n  return { json: { decision_id: id, kind: d.kind, title: d.title, sql: `with m as (${m}) update app.decisions set result = coalesce(result, '{}'::jsonb) || jsonb_build_object('measured_at', now(), 'outcome', (select m from m))\n    where decision_id = ${id} returning decision_id, kind, title, result->'outcome' as outcome` } }; });"
    },
-   "id": "9cc5402f-3cf2-478a-9676-ffdada0f3010",
+   "id": "ad623912-1099-45a1-a7e5-fbf27b75e734",
    "name": "Measurement Queries",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -66,7 +66,7 @@
     "query": "={{ $json.sql }}",
     "options": {}
    },
-   "id": "6bfcca56-7d26-41b5-9390-3531bdd7221d",
+   "id": "a308fc74-0b91-4f90-a566-be48beef3f66",
    "name": "Measure Outcome",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -90,7 +90,7 @@
    "parameters": {
     "jsCode": "const lit = v => v === null || v === undefined ? 'null' : '$T$' + String(v).replace(/\\$/g, '＄') + '$T$';\nconst jlit = v => lit(JSON.stringify(v ?? null)) + '::jsonb';\nconst num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };\nconst gbp = v => '£' + Math.round(num(v)).toLocaleString('en-GB');\n\nconst rows = $input.all().map(i => i.json).filter(r => r.decision_id);\nif (!rows.length) return [];\nconst line = r => { const o = r.outcome || {};\n  if (r.kind === 'price_change') return `${r.title}: units ${o.units_before} → ${o.units_after}, revenue ${gbp(o.revenue_before)} → ${gbp(o.revenue_after)}`;\n  if (r.kind === 'recovery_campaign') return `${r.title}: ${o.came_back} of ${o.customers} customers came back (${Math.round(num(o.win_back_rate) * 100)}%), ${gbp(o.revenue_after)} spent`;\n  return `${r.title}: ${o.in_main_tables} of ${o.staged} staged lines are in the main tables`; };\nconst rec = rows.filter(r => r.kind === 'recovery_campaign').map(r => num(r.outcome?.win_back_rate));\nconst sql = rec.length ? `insert into analytics.model_runs (model, metric, value, detail) values ('recovery', 'win_back_rate', ${rec.reduce((a, b) => a + b, 0) / rec.length}, ${jlit({ decisions: rec.length })})` : 'select 1';\nreturn [{ json: { lines: rows.map(line), sql } }];"
    },
-   "id": "62de12f9-30fc-4fb7-b122-1d68e983400a",
+   "id": "37bd87cc-4a69-416a-9157-426b1e9dad56",
    "name": "Outcome Summary",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -105,7 +105,7 @@
     "query": "={{ $json.sql }}",
     "options": {}
    },
-   "id": "0beaf53b-104d-444c-9e3f-005948241f58",
+   "id": "e1236858-dd77-427e-8939-951ff1dde44a",
    "name": "Learn From Outcomes",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -130,7 +130,7 @@
     "query": "select key, value from app.settings",
     "options": {}
    },
-   "id": "341ca8ad-da67-479a-94b1-9f0e54e29203",
+   "id": "50b856c1-1623-49e5-b1ea-779ea6e9a74f",
    "name": "Settings",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -154,7 +154,7 @@
    "parameters": {
     "jsCode": "const S = Object.fromEntries($('Settings').all().map(i => [i.json.key, i.json.value]));\nconst esc = s => String(s ?? '').replace(/[&<>\"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\nconst mail = (title, body) => `<div style=\"font-family:Segoe UI,Arial,sans-serif;max-width:640px;margin:auto;color:#1d2433\">\n<div style=\"background:#0f2a2e;color:#f4efe3;padding:18px 22px;border-radius:10px 10px 0 0\"><div style=\"font-size:12px;letter-spacing:2px;color:#e7b65b\">BASIRA · بصيرة</div>\n<div style=\"font-size:20px;font-weight:600;margin-top:4px\">${esc(title)}</div></div>\n<div style=\"border:1px solid #e4dfd2;border-top:0;padding:18px 22px;border-radius:0 0 10px 10px;line-height:1.55\">${body}</div>\n<div style=\"font-size:11px;color:#8a8f98;margin-top:10px;text-align:center\">Basira replays the UCI Online Retail II dataset (CC BY 4.0, Chen 2012) on a business clock. OMNA Automation Studio portfolio project.</div></div>`;\nconst table = (cols, rows) => `<table style=\"border-collapse:collapse;width:100%;font-size:13px\"><tr>${cols.map(c => `<th style=\"text-align:left;border-bottom:2px solid #0f2a2e;padding:5px\">${esc(c)}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(v => `<td style=\"border-bottom:1px solid #eee;padding:5px\">${esc(v)}</td>`).join('')}</tr>`).join('')}</table>`;\n\nconst x = $('Outcome Summary').first().json;\nreturn [{ json: { email: S.owner_email, chat: S.telegram_chat_id, subject: `Basira · ${x.lines.length} decision outcome(s) measured`,\n  html: mail('What happened after your decisions', '<ul>' + x.lines.map(l => `<li>${esc(l)}</li>`).join('') + '</ul>'), tg: '<b>Basira closed loop</b>\\n' + x.lines.map(l => '• ' + esc(l)).join('\\n') } }];"
    },
-   "id": "5ad620ba-1f4e-4e11-abc5-33d32de4163d",
+   "id": "78b0b372-d8ee-4c40-8cbd-c7bc560821e7",
    "name": "Outcome Message",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -173,7 +173,7 @@
      "appendAttribution": false
     }
    },
-   "id": "3d1f327b-173d-467b-bf39-bc3f9b3eadb4",
+   "id": "034a29c4-1861-46c6-bd45-208ad6fbfe45",
    "name": "Outcome Email",
    "type": "n8n-nodes-base.gmail",
    "typeVersion": 2.1,
@@ -200,7 +200,7 @@
      },
      "conditions": [
       {
-       "id": "b198cdd2-bfec-44c2-a1fa-b653da7f42d3",
+       "id": "0042a486-2382-45f0-a8c6-86c88657e6c4",
        "leftValue": "={{ !!$('Outcome Message').first().json.chat && !!$('Outcome Message').first().json.tg }}",
        "rightValue": "",
        "operator": {
@@ -214,7 +214,7 @@
     },
     "options": {}
    },
-   "id": "744fece9-9af0-4bc4-aaf9-d9b44288a090",
+   "id": "97b44d94-3b2b-48c3-aedb-cbcff0509ac6",
    "name": "Outcome Telegram Set?",
    "type": "n8n-nodes-base.if",
    "typeVersion": 2.3,
@@ -232,7 +232,7 @@
      "parse_mode": "HTML"
     }
    },
-   "id": "69c892be-dd41-4628-8bdc-99868c7fd8c3",
+   "id": "0c9ff911-7ad4-4255-9cdb-3cc67f52a228",
    "name": "Outcome Telegram",
    "type": "n8n-nodes-base.telegram",
    "typeVersion": 1.2,
