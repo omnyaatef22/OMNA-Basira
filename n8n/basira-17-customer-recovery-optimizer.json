@@ -1,0 +1,312 @@
+{
+ "name": "Basira 17 · Customer Recovery Optimizer",
+ "nodes": [
+  {
+   "parameters": {
+    "rule": {
+     "interval": [
+      {
+       "field": "weeks",
+       "triggerAtDay": [
+        1
+       ],
+       "triggerAtHour": 9,
+       "triggerAtMinute": 30
+      }
+     ]
+    }
+   },
+   "id": "d33e1e97-e6bb-49d5-9195-b6103aef8f8b",
+   "name": "Every Monday 09:30",
+   "type": "n8n-nodes-base.scheduleTrigger",
+   "typeVersion": 1.3,
+   "position": [
+    0,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "select c.customer_id, c.monetary, c.score, c.frequency, c.recency_days, c.reason, cu.country, app.setting('recovery_budget', '2000')::numeric as budget,\n  round(c.monetary / greatest(c.frequency, 1), 2) as avg_order\nfrom analytics.churn_scores c join core.customers cu using (customer_id)\nwhere c.scored_at = (select max(scored_at) from analytics.churn_scores) and c.segment = 'at_risk' and c.monetary >= 200\n  and not exists (select 1 from app.decisions d where d.kind = 'recovery_campaign' and d.status in ('pending', 'approved', 'executed') and d.created_at > now() - interval '28 days'\n                  and d.payload->'customers' @> jsonb_build_array(jsonb_build_object('customer_id', c.customer_id)))\norder by c.monetary desc limit 400",
+    "options": {}
+   },
+   "id": "2dda2940-8b92-4b57-aede-a2cc609ac48c",
+   "name": "At-Risk Customers",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    220,
+    0
+   ],
+   "retryOnFail": true,
+   "maxTries": 5,
+   "waitBetweenTries": 5000,
+   "alwaysOutputData": true,
+   "credentials": {
+    "postgres": {
+     "id": "YOUR_POSTGRES_CREDENTIAL_ID",
+     "name": "Basira Postgres"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "jsCode": "const num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };\nconst gbp = v => '£' + Math.round(num(v)).toLocaleString('en-GB');\nconst lit = v => v === null || v === undefined ? 'null' : '$T$' + String(v).replace(/\\$/g, '＄') + '$T$';\nconst jlit = v => lit(JSON.stringify(v ?? null)) + '::jsonb';\n\n// For each customer pick the action with the best expected return, then fill the budget by return per pound.\n// Win-back rates are planning assumptions; the closed loop (workflow 18) measures what really happened.\nconst C = $input.all().map(i => i.json).filter(c => c.customer_id); if (!C.length) return [];\nconst budget = num(C[0].budget, 2000);\nconst ACTIONS = [{ action: 'personal call', cost: () => 12, lift: 0.22 }, { action: '10% voucher', cost: c => num(c.avg_order) * 0.10 * 0.6, lift: 0.15 }, { action: 'email reminder', cost: () => 0.5, lift: 0.05 }];\nconst plans = C.map(c => { const quarter = num(c.monetary) / 4;\n  const opts = ACTIONS.map(a => { const cost = Math.max(0.5, a.cost(c)); const expected = quarter * a.lift * num(c.score); return { ...a, cost, expected, roi: (expected - cost) / cost }; }).filter(o => o.expected > o.cost);\n  opts.sort((a, b) => (b.expected - b.cost) - (a.expected - a.cost)); return opts[0] ? { customer_id: c.customer_id, country: c.country, spend_12m: Math.round(num(c.monetary)), risk: num(c.score),\n    action: opts[0].action, cost: Math.round(opts[0].cost * 100) / 100, expected: Math.round(opts[0].expected), roi: opts[0].roi } : null; }).filter(Boolean);\nplans.sort((a, b) => b.roi - a.roi);\nconst chosen = []; let spent = 0;\nfor (const p of plans) { if (spent + p.cost > budget) continue; chosen.push(p); spent += p.cost; }\nif (!chosen.length) return [];\nconst expected = chosen.reduce((a, p) => a + p.expected, 0);\nconst payload = { budget, spent: Math.round(spent), expected_value: Math.round(expected), customers: chosen.map(({ roi, ...p }) => p) };\nconst title = `Win-back campaign: ${chosen.length} customers, ${gbp(spent)} for about ${gbp(expected)}`;\nreturn [{ json: { payload, title, sql: `insert into app.decisions (kind, title, payload, token, expires_at) values ('recovery_campaign', ${lit(title)}, ${jlit(payload)}, md5(random()::text || clock_timestamp()::text), now() + interval '72 hours') returning decision_id, token` } }];"
+   },
+   "id": "2442f11b-f640-44f1-93a3-b614f4287271",
+   "name": "Choose Actions",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    440,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "={{ $json.sql }}",
+    "options": {}
+   },
+   "id": "922ee099-d86b-41c1-bc30-9546e134c762",
+   "name": "Save Campaign",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    660,
+    0
+   ],
+   "retryOnFail": true,
+   "maxTries": 5,
+   "waitBetweenTries": 5000,
+   "alwaysOutputData": true,
+   "credentials": {
+    "postgres": {
+     "id": "YOUR_POSTGRES_CREDENTIAL_ID",
+     "name": "Basira Postgres"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "select key, value from app.settings",
+    "options": {}
+   },
+   "id": "cee2e39e-9326-4751-8864-4df06d142050",
+   "name": "Settings",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    880,
+    0
+   ],
+   "retryOnFail": true,
+   "maxTries": 5,
+   "waitBetweenTries": 5000,
+   "executeOnce": true,
+   "alwaysOutputData": true,
+   "credentials": {
+    "postgres": {
+     "id": "YOUR_POSTGRES_CREDENTIAL_ID",
+     "name": "Basira Postgres"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "jsCode": "const S = Object.fromEntries($('Settings').all().map(i => [i.json.key, i.json.value]));\nconst num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };\nconst gbp = v => '£' + Math.round(num(v)).toLocaleString('en-GB');\nconst esc = s => String(s ?? '').replace(/[&<>\"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\nconst mail = (title, body) => `<div style=\"font-family:Segoe UI,Arial,sans-serif;max-width:640px;margin:auto;color:#1d2433\">\n<div style=\"background:#0f2a2e;color:#f4efe3;padding:18px 22px;border-radius:10px 10px 0 0\"><div style=\"font-size:12px;letter-spacing:2px;color:#e7b65b\">BASIRA · بصيرة</div>\n<div style=\"font-size:20px;font-weight:600;margin-top:4px\">${esc(title)}</div></div>\n<div style=\"border:1px solid #e4dfd2;border-top:0;padding:18px 22px;border-radius:0 0 10px 10px;line-height:1.55\">${body}</div>\n<div style=\"font-size:11px;color:#8a8f98;margin-top:10px;text-align:center\">Basira replays the UCI Online Retail II dataset (CC BY 4.0, Chen 2012) on a business clock. OMNA Automation Studio portfolio project.</div></div>`;\nconst table = (cols, rows) => `<table style=\"border-collapse:collapse;width:100%;font-size:13px\"><tr>${cols.map(c => `<th style=\"text-align:left;border-bottom:2px solid #0f2a2e;padding:5px\">${esc(c)}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(v => `<td style=\"border-bottom:1px solid #eee;padding:5px\">${esc(v)}</td>`).join('')}</tr>`).join('')}</table>`;\n\nconst x = $('Choose Actions').first().json, d = $('Save Campaign').first().json, link = `${S.webhook_base}/basira-decision?token=${d.token}`, P = x.payload;\nconst counts = P.customers.reduce((a, c) => (a[c.action] = (a[c.action] || 0) + 1, a), {});\nconst html = mail('Win-back campaign waiting for approval', `<p>${esc(x.title)}.</p><p>${Object.entries(counts).map(([k, v]) => `${v} × ${esc(k)}`).join(' · ')}</p>`\n  + table(['Customer', 'Country', 'Spent (12 mo)', 'Risk', 'Action', 'Cost', 'Expected'], P.customers.slice(0, 25).map(c => [c.customer_id, c.country, gbp(c.spend_12m), Math.round(c.risk * 100) + '%', c.action, '£' + c.cost, gbp(c.expected)]))\n  + `<p><a href=\"${link}\" style=\"background:#0f2a2e;color:#f4efe3;padding:10px 16px;border-radius:6px;text-decoration:none\">Review and decide</a></p>`);\nreturn [{ json: { email: S.owner_email, chat: S.telegram_chat_id, subject: 'Basira · approve a win-back campaign?', html, tg: `<b>Basira recovery</b>\\n${esc(x.title)}\\nDecide: ${link}` } }];"
+   },
+   "id": "d11d003b-7011-4211-af07-0dd2fe7f4117",
+   "name": "Campaign Message",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1100,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "sendTo": "={{ $('Campaign Message').first().json.email }}",
+    "subject": "={{ $('Campaign Message').first().json.subject }}",
+    "emailType": "html",
+    "message": "={{ $('Campaign Message').first().json.html }}",
+    "options": {
+     "appendAttribution": false
+    }
+   },
+   "id": "df51c551-0684-4443-bb4e-7b0ab4f24bc1",
+   "name": "Campaign Email",
+   "type": "n8n-nodes-base.gmail",
+   "typeVersion": 2.1,
+   "position": [
+    1320,
+    0
+   ],
+   "credentials": {
+    "gmailOAuth2": {
+     "name": "Gmail account"
+    }
+   },
+   "executeOnce": true,
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 3
+     },
+     "conditions": [
+      {
+       "id": "27548752-5d7e-4232-9536-4f41e4d445dd",
+       "leftValue": "={{ !!$('Campaign Message').first().json.chat && !!$('Campaign Message').first().json.tg }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "580d96f9-1a4f-448a-b0a8-4e89e36138a1",
+   "name": "Campaign Telegram Set?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.3,
+   "position": [
+    1540,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "chatId": "={{ $('Campaign Message').first().json.chat }}",
+    "text": "={{ $('Campaign Message').first().json.tg }}",
+    "additionalFields": {
+     "appendAttribution": false,
+     "parse_mode": "HTML"
+    }
+   },
+   "id": "bd9c17bc-df18-4113-b6ea-6263c4890d0c",
+   "name": "Campaign Telegram",
+   "type": "n8n-nodes-base.telegram",
+   "typeVersion": 1.2,
+   "position": [
+    1760,
+    -20
+   ],
+   "credentials": {
+    "telegramApi": {
+     "name": "Telegram account"
+    }
+   },
+   "onError": "continueRegularOutput"
+  }
+ ],
+ "connections": {
+  "Campaign Message": {
+   "main": [
+    [
+     {
+      "node": "Campaign Email",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Campaign Email": {
+   "main": [
+    [
+     {
+      "node": "Campaign Telegram Set?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Campaign Telegram Set?": {
+   "main": [
+    [
+     {
+      "node": "Campaign Telegram",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Every Monday 09:30": {
+   "main": [
+    [
+     {
+      "node": "At-Risk Customers",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "At-Risk Customers": {
+   "main": [
+    [
+     {
+      "node": "Choose Actions",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Choose Actions": {
+   "main": [
+    [
+     {
+      "node": "Save Campaign",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Save Campaign": {
+   "main": [
+    [
+     {
+      "node": "Settings",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Settings": {
+   "main": [
+    [
+     {
+      "node": "Campaign Message",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "timezone": "Africa/Cairo",
+  "callerPolicy": "workflowsFromSameOwner",
+  "errorWorkflow": "YOUR_19_WORKFLOW_ID"
+ },
+ "pinData": {}
+}

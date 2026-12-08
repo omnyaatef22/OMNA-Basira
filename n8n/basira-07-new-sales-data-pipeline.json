@@ -1,0 +1,526 @@
+{
+ "name": "Basira 07 · New Sales Data Pipeline",
+ "nodes": [
+  {
+   "parameters": {
+    "formTitle": "Basira · load new sales lines",
+    "formDescription": "Paste the link of a CSV file with the columns invoice, stock_code, quantity, unit_price, invoice_ts, customer_id, country. Basira checks it, stages the good rows and asks for your approval before anything reaches the main tables.",
+    "formFields": {
+     "values": [
+      {
+       "fieldLabel": "CSV link",
+       "fieldType": "text",
+       "requiredField": true,
+       "placeholder": "https://raw.githubusercontent.com/omnyaatef22/OMNA-Basira/main/data/sample_new_sales.csv"
+      }
+     ]
+    },
+    "options": {}
+   },
+   "id": "c894cd91-f47d-437c-ac3b-8aefcaa159e6",
+   "name": "Load a Sales File",
+   "type": "n8n-nodes-base.formTrigger",
+   "typeVersion": 2.5,
+   "position": [
+    0,
+    0
+   ],
+   "webhookId": "a32a2e03-aa34-4ca1-8881-63baed63ca09"
+  },
+  {
+   "parameters": {
+    "jsCode": "const url = String($json['CSV link'] || '').trim();\nconst ok = /^https:\\/\\/(raw\\.githubusercontent\\.com|gist\\.githubusercontent\\.com|docs\\.google\\.com)\\//.test(url);\nreturn [{ json: { url, ok, error: ok ? '' : 'Please use a GitHub raw, Gist or published Google Sheets CSV link.' } }];"
+   },
+   "id": "f4cc5ed9-28ec-4059-ac14-9b3792582167",
+   "name": "Check Link",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    220,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 3
+     },
+     "conditions": [
+      {
+       "id": "d55dc56c-4698-4327-9512-8101d4617fda",
+       "leftValue": "={{ $json.ok }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "f84ac053-1245-4ba3-85fa-817caac3a442",
+   "name": "Link OK?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.3,
+   "position": [
+    440,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "url": "={{ $json.url }}",
+    "options": {
+     "response": {
+      "response": {
+       "responseFormat": "text"
+      }
+     },
+     "timeout": 30000
+    }
+   },
+   "id": "b3288c52-b5f7-460c-86ef-b10b6db66ae7",
+   "name": "Download File",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    660,
+    -100
+   ],
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "select (select json_agg(stock_code) from core.products) as products, (select json_agg(customer_id) from core.customers) as customers, (select max(invoice_date)::text from core.invoice_lines) as last_day",
+    "options": {}
+   },
+   "id": "0c97dbad-c548-444e-ac3c-c02dcec721f3",
+   "name": "Known Codes",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    880,
+    -100
+   ],
+   "retryOnFail": true,
+   "maxTries": 5,
+   "waitBetweenTries": 5000,
+   "executeOnce": true,
+   "alwaysOutputData": true,
+   "credentials": {
+    "postgres": {
+     "id": "YOUR_POSTGRES_CREDENTIAL_ID",
+     "name": "Basira Postgres"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "jsCode": "const lit = v => v === null || v === undefined ? 'null' : '$T$' + String(v).replace(/\\$/g, '＄') + '$T$';\nconst jlit = v => lit(JSON.stringify(v ?? null)) + '::jsonb';\n\n// Quality checks: columns, types, dates, prices, duplicates inside the file and against data already loaded.\nconst raw = String($('Download File').first().json.data || '');\nconst K = $json, products = new Set(K.products || []), customers = new Set((K.customers || []).map(String));\nconst parse = line => { const out = []; let cur = '', q = false; for (let i = 0; i < line.length; i++) { const c = line[i];\n  if (q) { if (c === '\"' && line[i + 1] === '\"') { cur += '\"'; i++; } else if (c === '\"') q = false; else cur += c; }\n  else if (c === '\"') q = true; else if (c === ',') { out.push(cur); cur = ''; } else cur += c; } out.push(cur); return out.map(s => s.trim()); };\nconst lines = raw.split(/\\r?\\n/).filter(l => l.trim());\nconst head = (lines.shift() || '').toLowerCase().split(',').map(s => s.trim());\nconst need = ['invoice', 'stock_code', 'quantity', 'unit_price', 'invoice_ts', 'customer_id', 'country'];\nconst missing = need.filter(c => !head.includes(c));\nif (!raw || missing.length) return [{ json: { fatal: !raw ? 'The file could not be downloaded.' : 'Missing columns: ' + missing.join(', ') } }];\nconst ix = Object.fromEntries(need.map(c => [c, head.indexOf(c)]));\nconst FEES = { POST: 'postage', DOT: 'postage', C2: 'carriage', D: 'discount', B: 'bad_debt', 'BANK CHARGES': 'bank_charges', AMAZONFEE: 'marketplace_fee', M: 'manual', S: 'sample', ADJUST: 'adjustment' };\nconst seen = new Set(), good = [], issues = {}; const bump = k => issues[k] = (issues[k] || 0) + 1;\nlet newProducts = 0, newCustomers = 0;\nfor (const line of lines.slice(0, 20000)) { const r = parse(line), g = c => r[ix[c]] ?? '';\n  const inv = g('invoice'), code = g('stock_code').toUpperCase(), qty = Number(g('quantity')), price = Number(g('unit_price')), ts = g('invoice_ts'), cust = g('customer_id'), country = g('country');\n  if (!inv || !code || !country) { bump('missing values'); continue; }\n  if (!Number.isInteger(qty) || qty === 0) { bump('bad quantity'); continue; }\n  if (!Number.isFinite(price) || price < 0) { bump('negative or bad price'); continue; }\n  if (!/^\\d{4}-\\d{2}-\\d{2}[ T]\\d{2}:\\d{2}/.test(ts) || isNaN(Date.parse(ts.replace(' ', 'T')))) { bump('bad timestamp'); continue; }\n  if (cust && !/^\\d+$/.test(cust)) { bump('bad customer id'); continue; }\n  const key = [inv, code, qty, price, ts, cust].join('|'); if (seen.has(key)) { bump('duplicate line'); continue; } seen.add(key);\n  if (!products.has(code) && !FEES[code]) newProducts++;\n  if (cust && !customers.has(cust)) newCustomers++;\n  const type = inv.startsWith('C') ? 'cancellation' : inv.startsWith('A') ? 'adjustment' : 'sale';\n  good.push({ i: inv, s: code, q: qty, u: price, a: Math.round(qty * price * 100) / 100, t: ts.replace('T', ' ').slice(0, 16), c: cust ? Number(cust) : null, k: country, l: FEES[code] || 'product', v: type }); }\nconst rejected = Object.values(issues).reduce((a, b) => a + b, 0);\nconst quality = { total: lines.length, good: good.length, rejected, issues, new_products: newProducts, new_customers: newCustomers,\n  first: good.map(r => r.t).sort()[0] || null, last: good.map(r => r.t).sort().slice(-1)[0] || null, score: lines.length ? Math.round(good.length / lines.length * 100) : 0 };\nif (!good.length) return [{ json: { fatal: 'No usable rows were found.', quality } }];\nconst url = $('Check Link').first().json.url;\nconst sql = `with r as (insert into app.pipeline_runs (source_url, rows, quality, status, token) values (${lit(url)}, ${good.length}, ${jlit(quality)}, 'awaiting_approval', md5(random()::text || clock_timestamp()::text)) returning run_id, token),\ns as (insert into app.staging_lines (invoice, stock_code, quantity, unit_price, line_amount, invoice_ts, invoice_date, customer_id, country, line_type, invoice_type, run_id)\n  select i, s, q, u, a, t, t::date, c, k, l, v, (select run_id from r) from json_to_recordset(${lit(JSON.stringify(good))}::json) as x(i text, s text, q int, u numeric, a numeric, t timestamp, c int, k text, l text, v text) returning 1),\nd as (insert into app.decisions (kind, title, payload, token, expires_at) select 'pipeline_load', ${lit(`Load ${good.length} new sales lines`)}, jsonb_build_object('run_id', run_id, 'quality', ${jlit(quality)}), token, now() + interval '72 hours' from r returning decision_id, token)\nselect (select run_id from r) as run_id, (select count(*) from s) as staged, decision_id, token from d`;\nreturn [{ json: { sql, quality } }];"
+   },
+   "id": "11c132d2-0cb7-495f-9aff-2266996ea009",
+   "name": "Validate Rows",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1100,
+    -100
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 3
+     },
+     "conditions": [
+      {
+       "id": "154c0636-dfac-429a-ba1d-1c5a3085e23e",
+       "leftValue": "={{ !$json.fatal }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "1cf80e79-f63f-4f14-a890-765e04bdee72",
+   "name": "Usable?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.3,
+   "position": [
+    1320,
+    -100
+   ]
+  },
+  {
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "={{ $json.sql }}",
+    "options": {}
+   },
+   "id": "d6530725-bcf2-4bf2-ac5e-d238f80e8d32",
+   "name": "Stage Rows",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    1540,
+    -200
+   ],
+   "retryOnFail": true,
+   "maxTries": 5,
+   "waitBetweenTries": 5000,
+   "alwaysOutputData": true,
+   "credentials": {
+    "postgres": {
+     "id": "YOUR_POSTGRES_CREDENTIAL_ID",
+     "name": "Basira Postgres"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "select key, value from app.settings",
+    "options": {}
+   },
+   "id": "350cfbb5-31df-48e5-8846-a2cb9492ce32",
+   "name": "Settings",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    1760,
+    -200
+   ],
+   "retryOnFail": true,
+   "maxTries": 5,
+   "waitBetweenTries": 5000,
+   "executeOnce": true,
+   "alwaysOutputData": true,
+   "credentials": {
+    "postgres": {
+     "id": "YOUR_POSTGRES_CREDENTIAL_ID",
+     "name": "Basira Postgres"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "jsCode": "const S = Object.fromEntries($('Settings').all().map(i => [i.json.key, i.json.value]));\nconst esc = s => String(s ?? '').replace(/[&<>\"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\nconst mail = (title, body) => `<div style=\"font-family:Segoe UI,Arial,sans-serif;max-width:640px;margin:auto;color:#1d2433\">\n<div style=\"background:#0f2a2e;color:#f4efe3;padding:18px 22px;border-radius:10px 10px 0 0\"><div style=\"font-size:12px;letter-spacing:2px;color:#e7b65b\">BASIRA · بصيرة</div>\n<div style=\"font-size:20px;font-weight:600;margin-top:4px\">${esc(title)}</div></div>\n<div style=\"border:1px solid #e4dfd2;border-top:0;padding:18px 22px;border-radius:0 0 10px 10px;line-height:1.55\">${body}</div>\n<div style=\"font-size:11px;color:#8a8f98;margin-top:10px;text-align:center\">Basira replays the UCI Online Retail II dataset (CC BY 4.0, Chen 2012) on a business clock. OMNA Automation Studio portfolio project.</div></div>`;\nconst table = (cols, rows) => `<table style=\"border-collapse:collapse;width:100%;font-size:13px\"><tr>${cols.map(c => `<th style=\"text-align:left;border-bottom:2px solid #0f2a2e;padding:5px\">${esc(c)}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(v => `<td style=\"border-bottom:1px solid #eee;padding:5px\">${esc(v)}</td>`).join('')}</tr>`).join('')}</table>`;\n\nconst st = $('Stage Rows').first().json, q = $('Validate Rows').first().json.quality;\nconst link = `${S.webhook_base}/basira-decision?token=${st.token}`;\nconst html = mail('New sales file waiting for approval', `<p>${q.good} of ${q.total} lines passed the checks (quality score ${q.score}%). They are staged and will not touch the main tables until you approve.</p>`\n  + table(['Check', 'Lines'], Object.entries(q.issues).map(([k, v]) => [k, v]).concat([['new products', q.new_products], ['new customers', q.new_customers]]))\n  + `<p>Dates: ${esc(q.first)} to ${esc(q.last)}</p><p><a href=\"${link}\" style=\"background:#0f2a2e;color:#f4efe3;padding:10px 16px;border-radius:6px;text-decoration:none\">Review and approve</a></p>`);\nreturn [{ json: { email: S.owner_email, chat: S.telegram_chat_id, subject: `Basira · approve ${q.good} new sales lines?`, html, tg: `<b>Basira pipeline</b>\\n${q.good}/${q.total} lines staged (quality ${q.score}%).\\nApprove: ${link}`, link } }];"
+   },
+   "id": "71342a66-b903-4730-b940-6ec4b72c8673",
+   "name": "Approval Message",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1980,
+    -200
+   ]
+  },
+  {
+   "parameters": {
+    "sendTo": "={{ $('Approval Message').first().json.email }}",
+    "subject": "={{ $('Approval Message').first().json.subject }}",
+    "emailType": "html",
+    "message": "={{ $('Approval Message').first().json.html }}",
+    "options": {
+     "appendAttribution": false
+    }
+   },
+   "id": "a0ca526a-9f7b-45e9-802c-7a478e2db92e",
+   "name": "Approval Email",
+   "type": "n8n-nodes-base.gmail",
+   "typeVersion": 2.1,
+   "position": [
+    2200,
+    -200
+   ],
+   "credentials": {
+    "gmailOAuth2": {
+     "name": "Gmail account"
+    }
+   },
+   "executeOnce": true,
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 3
+     },
+     "conditions": [
+      {
+       "id": "e99c87e8-2c25-4354-952b-c8fd89f3dc4a",
+       "leftValue": "={{ !!$('Approval Message').first().json.chat && !!$('Approval Message').first().json.tg }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "2b9c7534-70c5-42eb-b1db-4010f15e65c4",
+   "name": "Approval Telegram Set?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.3,
+   "position": [
+    2420,
+    -200
+   ]
+  },
+  {
+   "parameters": {
+    "chatId": "={{ $('Approval Message').first().json.chat }}",
+    "text": "={{ $('Approval Message').first().json.tg }}",
+    "additionalFields": {
+     "appendAttribution": false,
+     "parse_mode": "HTML"
+    }
+   },
+   "id": "354e44bb-5184-4dc0-953d-3b736b36d366",
+   "name": "Approval Telegram",
+   "type": "n8n-nodes-base.telegram",
+   "typeVersion": 1.2,
+   "position": [
+    2640,
+    -220
+   ],
+   "credentials": {
+    "telegramApi": {
+     "name": "Telegram account"
+    }
+   },
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "operation": "completion",
+    "completionTitle": "File checked and staged",
+    "completionMessage": "={{ $('Validate Rows').first().json.quality.good + ' of ' + $('Validate Rows').first().json.quality.total + ' lines passed (quality ' + $('Validate Rows').first().json.quality.score + '%). An approval link was sent by email. Nothing reaches the main tables until it is approved.' }}",
+    "options": {}
+   },
+   "id": "41efa1b7-f78b-4bb8-8536-dd827e0d2162",
+   "name": "Show Staged",
+   "type": "n8n-nodes-base.form",
+   "typeVersion": 2.5,
+   "position": [
+    2860,
+    -200
+   ]
+  },
+  {
+   "parameters": {
+    "operation": "completion",
+    "completionTitle": "File not loaded",
+    "completionMessage": "={{ $json.fatal || $json.error }}",
+    "options": {}
+   },
+   "id": "b788dcac-de7a-4928-ab72-4856e1eedaca",
+   "name": "Show Problem",
+   "type": "n8n-nodes-base.form",
+   "typeVersion": 2.5,
+   "position": [
+    1540,
+    100
+   ]
+  }
+ ],
+ "connections": {
+  "Approval Message": {
+   "main": [
+    [
+     {
+      "node": "Approval Email",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Approval Email": {
+   "main": [
+    [
+     {
+      "node": "Approval Telegram Set?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Approval Telegram Set?": {
+   "main": [
+    [
+     {
+      "node": "Approval Telegram",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Show Staged",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Load a Sales File": {
+   "main": [
+    [
+     {
+      "node": "Check Link",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Check Link": {
+   "main": [
+    [
+     {
+      "node": "Link OK?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Link OK?": {
+   "main": [
+    [
+     {
+      "node": "Download File",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Show Problem",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Download File": {
+   "main": [
+    [
+     {
+      "node": "Known Codes",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Known Codes": {
+   "main": [
+    [
+     {
+      "node": "Validate Rows",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Validate Rows": {
+   "main": [
+    [
+     {
+      "node": "Usable?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Usable?": {
+   "main": [
+    [
+     {
+      "node": "Stage Rows",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Show Problem",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Stage Rows": {
+   "main": [
+    [
+     {
+      "node": "Settings",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Settings": {
+   "main": [
+    [
+     {
+      "node": "Approval Message",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Approval Telegram": {
+   "main": [
+    [
+     {
+      "node": "Show Staged",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "timezone": "Africa/Cairo",
+  "callerPolicy": "workflowsFromSameOwner",
+  "errorWorkflow": "YOUR_19_WORKFLOW_ID"
+ },
+ "pinData": {}
+}

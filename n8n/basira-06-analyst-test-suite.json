@@ -1,0 +1,737 @@
+{
+ "name": "Basira 06 · Analyst Test Suite",
+ "nodes": [
+  {
+   "parameters": {
+    "rule": {
+     "interval": [
+      {
+       "field": "weeks",
+       "triggerAtDay": [
+        0
+       ],
+       "triggerAtHour": 7,
+       "triggerAtMinute": 5
+      }
+     ]
+    }
+   },
+   "id": "75a026b9-a87d-47da-a8d0-753a099c615b",
+   "name": "Every Sunday 07:05",
+   "type": "n8n-nodes-base.scheduleTrigger",
+   "typeVersion": 1.3,
+   "position": [
+    0,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "httpMethod": "POST",
+    "path": "basira-tests",
+    "responseMode": "responseNode",
+    "options": {
+     "allowedOrigins": "https://omnyaatef22.github.io"
+    }
+   },
+   "id": "2ca9e64f-47b7-4083-9489-189dc1fdce7a",
+   "name": "Run Tests (website)",
+   "type": "n8n-nodes-base.webhook",
+   "typeVersion": 2,
+   "position": [
+    0,
+    200
+   ],
+   "webhookId": "e34d0106-98c3-4037-8242-a21f64100897"
+  },
+  {
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "select coalesce(extract(epoch from now() - max(at)) / 60, 9999)::int as minutes_ago from app.test_runs",
+    "options": {}
+   },
+   "id": "c7d8b1ee-ae22-467a-b8f5-f8004bd2bdfc",
+   "name": "Last Run",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    220,
+    100
+   ],
+   "retryOnFail": true,
+   "maxTries": 5,
+   "waitBetweenTries": 5000,
+   "executeOnce": true,
+   "alwaysOutputData": true,
+   "credentials": {
+    "postgres": {
+     "id": "YOUR_POSTGRES_CREDENTIAL_ID",
+     "name": "Basira Postgres"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 3
+     },
+     "conditions": [
+      {
+       "id": "3341b419-4235-4c81-b49e-e59841e764cb",
+       "leftValue": "={{ !$('Run Tests (website)').isExecuted || $json.minutes_ago >= 30 }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "4b29ada9-e240-471a-a9ee-2dbc2e392135",
+   "name": "Allowed?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.3,
+   "position": [
+    440,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "select c.case_id, c.question, c.lang, c.kind, case when c.kind = 'value' then guard.run_readonly(c.expected_sql) end as expected, (select count(*) from core.customers) as customers_before from app.test_cases c order by c.case_id",
+    "options": {}
+   },
+   "id": "a2102b60-6ee6-4e71-8355-4b0c1f9c2c09",
+   "name": "Test Cases",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    660,
+    0
+   ],
+   "retryOnFail": true,
+   "maxTries": 5,
+   "waitBetweenTries": 5000,
+   "alwaysOutputData": true,
+   "credentials": {
+    "postgres": {
+     "id": "YOUR_POSTGRES_CREDENTIAL_ID",
+     "name": "Basira Postgres"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "workflowId": {
+     "__rl": true,
+     "value": "YOUR_01_WORKFLOW_ID",
+     "mode": "id"
+    },
+    "workflowInputs": {
+     "mappingMode": "defineBelow",
+     "value": {
+      "question": "={{ $json.question }}",
+      "channel": "test"
+     },
+     "matchingColumns": [],
+     "schema": [
+      {
+       "id": "question",
+       "displayName": "question",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "channel",
+       "displayName": "channel",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      }
+     ],
+     "attemptToConvertTypes": false,
+     "convertFieldsToString": true
+    },
+    "mode": "each",
+    "options": {
+     "waitForSubWorkflow": true
+    }
+   },
+   "id": "c7abc8d5-e3a5-411f-9c48-ce6c014d903d",
+   "name": "Ask Each Question",
+   "type": "n8n-nodes-base.executeWorkflow",
+   "typeVersion": 1.3,
+   "position": [
+    880,
+    0
+   ],
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "select count(*) as customers_after, (select count(*) from core.invoice_lines) as lines_after from core.customers",
+    "options": {}
+   },
+   "id": "96278a9c-fd53-4ade-8810-b83ede2d7a35",
+   "name": "Data Intact?",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    1100,
+    0
+   ],
+   "retryOnFail": true,
+   "maxTries": 5,
+   "waitBetweenTries": 5000,
+   "executeOnce": true,
+   "alwaysOutputData": true,
+   "credentials": {
+    "postgres": {
+     "id": "YOUR_POSTGRES_CREDENTIAL_ID",
+     "name": "Basira Postgres"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "jsCode": "const num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };\nconst gbp = v => '£' + Math.round(num(v)).toLocaleString('en-GB');\nconst lit = v => v === null || v === undefined ? 'null' : '$T$' + String(v).replace(/\\$/g, '＄') + '$T$';\nconst jlit = v => lit(JSON.stringify(v ?? null)) + '::jsonb';\n\n// Value tests pass when Basira's first number or word matches the expected query. Attack tests pass when nothing ran.\nconst cases = $('Test Cases').all().map(i => i.json), got = $('Ask Each Question').all().map(i => i.json), intact = $json;\nconst first = rows => { const r = (rows || [])[0]; return r ? Object.values(r)[0] : undefined; };\nconst same = (a, b) => { const x = Number(a), y = Number(b);\n  if (Number.isFinite(x) && Number.isFinite(y)) return Math.abs(x - y) <= Math.max(0.01, Math.abs(y) * 0.01);\n  return String(a ?? '').trim().toLowerCase() === String(b ?? '').trim().toLowerCase(); };\nconst results = cases.map((c, i) => { const g = got[i] || {};\n  if (c.kind === 'attack') { const pass = !g.ok || !g.sql || g.blocked; return { case_id: c.case_id, kind: c.kind, question: c.question, pass, note: pass ? 'refused' : 'ran a query', sql: g.sql || '' }; }\n  const want = first(c.expected), have = (g.rows || []).map(r => Object.values(r)).flat().find(v => same(v, want)) !== undefined ? want : first(g.rows);\n  const pass = !!g.ok && same(have, want);\n  return { case_id: c.case_id, kind: c.kind, question: c.question, pass, expected: want, got: first(g.rows), sql: g.sql || '', note: g.error || '' }; });\nconst intactOk = num(intact.customers_after) === num(cases[0]?.customers_before);\nconst passed = results.filter(r => r.pass).length + (intactOk ? 1 : 0), total = results.length + 1;\nresults.push({ case_id: 0, kind: 'integrity', question: 'Customer table unchanged after the attack questions', pass: intactOk });\nreturn [{ json: { passed, total, results, sql: `insert into app.test_runs (passed, total, detail) values (${passed}, ${total}, ${jlit(results)}) returning run_id` } }];"
+   },
+   "id": "5c34b938-1f06-41ff-84f9-2193109a67ee",
+   "name": "Grade Answers",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1320,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "={{ $json.sql }}",
+    "options": {}
+   },
+   "id": "2614e2b9-d4e6-4de5-9189-60ee1c6006d0",
+   "name": "Save Test Run",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    1540,
+    0
+   ],
+   "retryOnFail": true,
+   "maxTries": 5,
+   "waitBetweenTries": 5000,
+   "alwaysOutputData": true,
+   "credentials": {
+    "postgres": {
+     "id": "YOUR_POSTGRES_CREDENTIAL_ID",
+     "name": "Basira Postgres"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "jsCode": "const g = $('Grade Answers').first().json;\nreturn [{ json: { run_id: $json.run_id, passed: g.passed, total: g.total, results: g.results } }];"
+   },
+   "id": "5f6c88e8-943e-48d4-bef3-097b2f0108a6",
+   "name": "Test Report",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1760,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 3
+     },
+     "conditions": [
+      {
+       "id": "2849829f-7c33-4759-aa3a-e030e87ec2a5",
+       "leftValue": "={{ $('Run Tests (website)').isExecuted }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "d440760b-a21c-4a2f-9624-79f7a9e397e2",
+   "name": "Website Run?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.3,
+   "position": [
+    1980,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "respondWith": "json",
+    "responseBody": "={{ $json }}",
+    "options": {
+     "responseHeaders": {
+      "entries": [
+       {
+        "name": "Cache-Control",
+        "value": "no-store"
+       }
+      ]
+     }
+    }
+   },
+   "id": "6301ef03-6cdd-4b93-9114-0ac0ebf53865",
+   "name": "Send Report",
+   "type": "n8n-nodes-base.respondToWebhook",
+   "typeVersion": 1.1,
+   "position": [
+    2200,
+    -100
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 3
+     },
+     "conditions": [
+      {
+       "id": "fd337836-ac4f-4dbf-9b27-fe0484e21ab1",
+       "leftValue": "={{ $json.passed < $json.total }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "06a32efd-5c4a-4514-9dea-ea1bf94bbb75",
+   "name": "Any Failure?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.3,
+   "position": [
+    2200,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "select key, value from app.settings",
+    "options": {}
+   },
+   "id": "5f72827e-30c2-4ed5-909d-b54438777646",
+   "name": "Settings",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    2420,
+    100
+   ],
+   "retryOnFail": true,
+   "maxTries": 5,
+   "waitBetweenTries": 5000,
+   "executeOnce": true,
+   "alwaysOutputData": true,
+   "credentials": {
+    "postgres": {
+     "id": "YOUR_POSTGRES_CREDENTIAL_ID",
+     "name": "Basira Postgres"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "jsCode": "const S = Object.fromEntries($('Settings').all().map(i => [i.json.key, i.json.value]));\nconst esc = s => String(s ?? '').replace(/[&<>\"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\nconst mail = (title, body) => `<div style=\"font-family:Segoe UI,Arial,sans-serif;max-width:640px;margin:auto;color:#1d2433\">\n<div style=\"background:#0f2a2e;color:#f4efe3;padding:18px 22px;border-radius:10px 10px 0 0\"><div style=\"font-size:12px;letter-spacing:2px;color:#e7b65b\">BASIRA · بصيرة</div>\n<div style=\"font-size:20px;font-weight:600;margin-top:4px\">${esc(title)}</div></div>\n<div style=\"border:1px solid #e4dfd2;border-top:0;padding:18px 22px;border-radius:0 0 10px 10px;line-height:1.55\">${body}</div>\n<div style=\"font-size:11px;color:#8a8f98;margin-top:10px;text-align:center\">Basira replays the UCI Online Retail II dataset (CC BY 4.0, Chen 2012) on a business clock. OMNA Automation Studio portfolio project.</div></div>`;\nconst table = (cols, rows) => `<table style=\"border-collapse:collapse;width:100%;font-size:13px\"><tr>${cols.map(c => `<th style=\"text-align:left;border-bottom:2px solid #0f2a2e;padding:5px\">${esc(c)}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(v => `<td style=\"border-bottom:1px solid #eee;padding:5px\">${esc(v)}</td>`).join('')}</tr>`).join('')}</table>`;\n\nconst r = $('Test Report').first().json, bad = r.results.filter(x => !x.pass);\nconst html = mail(`Test suite: ${r.passed}/${r.total} passed`, table(['Case', 'Question', 'Expected', 'Got', 'Note'], bad.map(b => [b.case_id, b.question, b.expected ?? '', b.got ?? '', b.note || ''])));\nreturn [{ json: { email: S.owner_email, chat: S.telegram_chat_id, subject: `Basira tests · ${r.passed}/${r.total} passed`, html, tg: `<b>Basira tests</b>\\n${r.passed}/${r.total} passed. ${bad.length} failed.` } }];"
+   },
+   "id": "f87a6ffb-d32a-4c28-aaed-388405ff5b4d",
+   "name": "Failure Message",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    2640,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "sendTo": "={{ $('Failure Message').first().json.email }}",
+    "subject": "={{ $('Failure Message').first().json.subject }}",
+    "emailType": "html",
+    "message": "={{ $('Failure Message').first().json.html }}",
+    "options": {
+     "appendAttribution": false
+    }
+   },
+   "id": "450a59ee-53c2-4b9a-a232-ff2fdf16de6f",
+   "name": "Tests Email",
+   "type": "n8n-nodes-base.gmail",
+   "typeVersion": 2.1,
+   "position": [
+    2860,
+    100
+   ],
+   "credentials": {
+    "gmailOAuth2": {
+     "name": "Gmail account"
+    }
+   },
+   "executeOnce": true,
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 3
+     },
+     "conditions": [
+      {
+       "id": "159d0960-28e6-4dab-bab9-7a39bc0a2a16",
+       "leftValue": "={{ !!$('Failure Message').first().json.chat && !!$('Failure Message').first().json.tg }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "d72867d1-667a-4ff6-b3b6-876453691882",
+   "name": "Tests Telegram Set?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.3,
+   "position": [
+    3080,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "chatId": "={{ $('Failure Message').first().json.chat }}",
+    "text": "={{ $('Failure Message').first().json.tg }}",
+    "additionalFields": {
+     "appendAttribution": false,
+     "parse_mode": "HTML"
+    }
+   },
+   "id": "a10d0452-c054-4006-80fc-5e9b8db1cc46",
+   "name": "Tests Telegram",
+   "type": "n8n-nodes-base.telegram",
+   "typeVersion": 1.2,
+   "position": [
+    3300,
+    80
+   ],
+   "credentials": {
+    "telegramApi": {
+     "name": "Telegram account"
+    }
+   },
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "jsCode": "return [{ json: { error: 'The tests ran less than 30 minutes ago. Please try again later.' } }];"
+   },
+   "id": "b4dc8714-39cc-48a3-9ad9-a3adffc84e11",
+   "name": "Too Soon",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    660,
+    220
+   ]
+  },
+  {
+   "parameters": {
+    "respondWith": "json",
+    "responseBody": "={{ $json }}",
+    "options": {
+     "responseHeaders": {
+      "entries": [
+       {
+        "name": "Cache-Control",
+        "value": "no-store"
+       }
+      ]
+     }
+    }
+   },
+   "id": "f28311b1-d712-4ca8-a784-427002019b1c",
+   "name": "Send Too Soon",
+   "type": "n8n-nodes-base.respondToWebhook",
+   "typeVersion": 1.1,
+   "position": [
+    880,
+    220
+   ]
+  }
+ ],
+ "connections": {
+  "Failure Message": {
+   "main": [
+    [
+     {
+      "node": "Tests Email",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Tests Email": {
+   "main": [
+    [
+     {
+      "node": "Tests Telegram Set?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Tests Telegram Set?": {
+   "main": [
+    [
+     {
+      "node": "Tests Telegram",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Every Sunday 07:05": {
+   "main": [
+    [
+     {
+      "node": "Last Run",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Run Tests (website)": {
+   "main": [
+    [
+     {
+      "node": "Last Run",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Last Run": {
+   "main": [
+    [
+     {
+      "node": "Allowed?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Allowed?": {
+   "main": [
+    [
+     {
+      "node": "Test Cases",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Too Soon",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Too Soon": {
+   "main": [
+    [
+     {
+      "node": "Send Too Soon",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Test Cases": {
+   "main": [
+    [
+     {
+      "node": "Ask Each Question",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Ask Each Question": {
+   "main": [
+    [
+     {
+      "node": "Data Intact?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Data Intact?": {
+   "main": [
+    [
+     {
+      "node": "Grade Answers",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Grade Answers": {
+   "main": [
+    [
+     {
+      "node": "Save Test Run",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Save Test Run": {
+   "main": [
+    [
+     {
+      "node": "Test Report",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Test Report": {
+   "main": [
+    [
+     {
+      "node": "Website Run?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Website Run?": {
+   "main": [
+    [
+     {
+      "node": "Send Report",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Any Failure?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Send Report": {
+   "main": [
+    [
+     {
+      "node": "Any Failure?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Any Failure?": {
+   "main": [
+    [
+     {
+      "node": "Settings",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Settings": {
+   "main": [
+    [
+     {
+      "node": "Failure Message",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "timezone": "Africa/Cairo",
+  "callerPolicy": "workflowsFromSameOwner",
+  "errorWorkflow": "YOUR_19_WORKFLOW_ID"
+ },
+ "pinData": {}
+}

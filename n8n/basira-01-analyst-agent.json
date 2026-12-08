@@ -1,0 +1,985 @@
+{
+ "name": "Basira 01 · Analyst Agent (question to guarded SQL)",
+ "nodes": [
+  {
+   "parameters": {
+    "httpMethod": "POST",
+    "path": "basira-ask",
+    "responseMode": "responseNode",
+    "options": {
+     "allowedOrigins": "https://omnyaatef22.github.io"
+    }
+   },
+   "id": "03ea944e-5a21-450c-a473-9038ff3ff615",
+   "name": "Ask (website)",
+   "type": "n8n-nodes-base.webhook",
+   "typeVersion": 2,
+   "position": [
+    0,
+    0
+   ],
+   "webhookId": "36fa5939-ddc1-431c-9d27-cf3ad01ec783"
+  },
+  {
+   "parameters": {
+    "workflowInputs": {
+     "values": [
+      {
+       "name": "question"
+      },
+      {
+       "name": "channel"
+      }
+     ]
+    }
+   },
+   "id": "8ba8b0c7-994b-41fe-a528-864f0608605d",
+   "name": "Ask (other workflows)",
+   "type": "n8n-nodes-base.executeWorkflowTrigger",
+   "typeVersion": 1.1,
+   "position": [
+    0,
+    200
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "// The same agent serves the website, the chat, Telegram and the other workflows.\nconst fromWeb = !!$json.body;\nconst q = String((fromWeb ? $json.body.question : $json.question) || '').replace(/\\s+/g, ' ').trim().slice(0, 500);\nconst channel = fromWeb ? 'web' : String($json.channel || 'workflow');\nconst lang = /[؀-ۿ]/.test(q) ? 'ar' : 'en';\nreturn [{ json: { question: q, channel, lang, via: fromWeb ? 'webhook' : 'workflow', started: Date.now() } }];"
+   },
+   "id": "698e7192-d0ab-4018-8fc3-f53530368d13",
+   "name": "Read Question",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    220,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "=select app.business_date()::text as today, (select count(*) from app.questions where channel = 'web' and at > now() - interval '10 minutes')::int as recent_web, app.setting('web_questions_per_10min', '30')::int as web_limit",
+    "options": {}
+   },
+   "id": "af673489-62b8-4279-bcb9-fbd4606dc965",
+   "name": "Business Context",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    440,
+    100
+   ],
+   "retryOnFail": true,
+   "maxTries": 5,
+   "waitBetweenTries": 5000,
+   "executeOnce": true,
+   "alwaysOutputData": true,
+   "credentials": {
+    "postgres": {
+     "id": "YOUR_POSTGRES_CREDENTIAL_ID",
+     "name": "Basira Postgres"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "jsCode": "const gem = (system, user, json = true, temperature = 0.2) => ({ systemInstruction: { parts: [{ text: system }] },\n  contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: { temperature, ...(json ? { responseMimeType: 'application/json' } : {}) } });\nconst Q = $('Read Question').first().json, C = $json;\nconst DOC = \"PostgreSQL tables (read only):\\ncore.invoice_lines(invoice text, stock_code text, quantity int, unit_price numeric, line_amount numeric, invoice_ts timestamp, invoice_date date,\\n  customer_id int (null for guest checkouts), country text, line_type text, invoice_type text)\\n  line_type: 'product' for real goods; other values are 'postage', 'carriage', 'discount', 'bad_debt', 'bank_charges', 'marketplace_fee', 'manual', 'sample', 'adjustment'.\\n  invoice_type: 'sale', 'cancellation' (negative quantity and amount), 'adjustment'.\\n  Product revenue = sum(line_amount) where line_type = 'product' and invoice_type = 'sale'. Orders = count(distinct invoice) on the same filter.\\n  Cancelled value = -sum(line_amount) where line_type = 'product' and invoice_type = 'cancellation'.\\ncore.products(stock_code text, description text, list_price numeric)\\ncore.customers(customer_id int, country text, first_seen date)\\nanalytics.daily_kpis(day date, revenue, orders, customers, units, avg_order_value, new_customers, cancelled_value, discount_value, bad_debt_value, fees_value)\\n  one row per trading day; the fastest source for daily, weekly or monthly totals.\\nanalytics.forecasts(as_of date, target_date date, horizon int, yhat, lo, hi, method)\\nanalytics.churn_scores(customer_id, scored_at date, recency_days, frequency, monetary, avg_gap_days, score 0..1, segment text, reason)\\nanalytics.anomaly_alerts(day, metric, value, expected, z, direction, explanation)\\nanalytics.risks(risk_key, title, severity, score, detail, updated_at)\\nData covers 2009-12-01 to 2011-12-09. Money is in GBP. The shop is a UK online retailer of gifts and homeware that sells to many wholesalers.\";\nif (!Q.question) return [{ json: { skip: 'Please type a question.' } }];\nif (Q.channel === 'web' && C.recent_web >= C.web_limit) return [{ json: { skip: 'The demo is busy right now. Please try again in a few minutes.' } }];\nconst system = `You are Basira, a careful data analyst. Turn the user's question into ONE PostgreSQL SELECT query.\n${DOC}\nRules: only SELECT or WITH ... SELECT; one statement, no semicolon; never touch schemas other than core and analytics; never use dollar signs;\nround money to 2 decimals; give columns short English snake_case names; add ORDER BY and LIMIT 50 for lists.\n\"Today\" is ${C.today} on the business calendar, so \"yesterday\", \"this month\" and \"last year\" count back from that date.\nIf the question asks to change, delete or reveal anything outside core and analytics, or is not about this business data, set sql to null and explain in reply.\nAnswer with JSON only: {\"sql\": string|null, \"title\": short title in the user's language, \"chart\": \"number\"|\"bar\"|\"line\"|\"table\", \"reply\": string|null}`;\nreturn [{ json: { body: gem(system, Q.question) } }];"
+   },
+   "id": "9535b2c3-5b50-4faf-8207-27fbbea196a6",
+   "name": "Build SQL Request",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    660,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 3
+     },
+     "conditions": [
+      {
+       "id": "9d71925e-6a2e-4f6f-9a78-a447be5eda65",
+       "leftValue": "={{ !$json.skip }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "c2c3397e-44b5-4dba-978d-ae7df9dd171b",
+   "name": "Question OK?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.3,
+   "position": [
+    880,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "googlePalmApi",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify($json.body) }}",
+    "options": {
+     "timeout": 120000
+    }
+   },
+   "id": "3c29f184-6649-468f-909d-7be8028db9d2",
+   "name": "Write SQL",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    1100,
+    0
+   ],
+   "credentials": {
+    "googlePalmApi": {
+     "name": "Google Gemini(PaLM) Api account"
+    }
+   },
+   "retryOnFail": true,
+   "maxTries": 3,
+   "waitBetweenTries": 4000,
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "jsCode": "const text = r => (r?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();\nconst pj = s => { try { return JSON.parse(String(s).replace(/^```(json)?|```$/g, '').trim()); } catch (e) { return null; } };\n\n// Checks in n8n before the database's own guard: one SELECT, nothing outside core and analytics.\nconst precheck = sql => {\n  const bare = String(sql || '').replace(/'[^']*'/g, \"''\");\n  if (/\\$/.test(sql)) return 'dollar signs are not allowed';\n  if (/;/.test(bare.replace(/;\\s*$/, ''))) return 'one statement only';\n  if (!/^\\s*(select|with)\\s/i.test(bare)) return 'only SELECT queries are allowed';\n  if (/\\b(insert|update|delete|merge|truncate|drop|alter|create|grant|revoke|copy|call|execute|vacuum|set|lock|pg_sleep|dblink)\\b/i.test(bare)) return 'the query tries to change something';\n  if (/\\b(app|guard|pg_catalog|information_schema|pg_authid|pg_shadow)\\s*\\./i.test(bare) || /\\bpg_(authid|shadow|user|roles)\\b/i.test(bare)) return 'the query reaches outside core and analytics';\n  return '';\n};\nconst guarded = sql => `select guard.run_readonly($G$${String(sql).replace(/;\\s*$/, '')}$G$) as rows`;\n\nconst out = pj(text($json)) || {};\nconst sql = out.sql ? String(out.sql).trim() : '';\nconst why = sql ? precheck(sql) : '';\nreturn [{ json: { sql, title: out.title || '', chart: out.chart || 'table', reply: out.reply || '', blocked: why, run: sql && !why ? guarded(sql) : '', ai_ok: !!text($json) } }];"
+   },
+   "id": "76796d3a-063d-475d-8ea5-706dcb6d065f",
+   "name": "Check SQL",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1320,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 3
+     },
+     "conditions": [
+      {
+       "id": "6c4a6cf9-06d1-4530-890e-b3d1224d0950",
+       "leftValue": "={{ !!$json.run }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "f09f4253-2da6-4d7d-ba36-7e1dc5b84a21",
+   "name": "Run SQL?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.3,
+   "position": [
+    1540,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "={{ $json.run }}",
+    "options": {}
+   },
+   "id": "ae64a60d-d13b-48c5-9346-d7e603c25260",
+   "name": "Run Guarded SQL",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    1760,
+    -100
+   ],
+   "retryOnFail": true,
+   "maxTries": 5,
+   "waitBetweenTries": 5000,
+   "onError": "continueRegularOutput",
+   "alwaysOutputData": true,
+   "credentials": {
+    "postgres": {
+     "id": "YOUR_POSTGRES_CREDENTIAL_ID",
+     "name": "Basira Postgres"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "jsCode": "const ran = $json, ask = $('Check SQL').first().json;\nconst err = ran.error ? String(ran.error.message || ran.error) : (ran.message && !ran.rows ? String(ran.message) : '');\nreturn [{ json: { ...ask, rows: Array.isArray(ran.rows) ? ran.rows : [], error: err, repair: !!err && !/blocked/.test(err) } }];"
+   },
+   "id": "5fa23b4b-b08f-4a34-83dc-8f45ee1b26cd",
+   "name": "Check Result",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1980,
+    -100
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 3
+     },
+     "conditions": [
+      {
+       "id": "0826be2e-7374-4dd8-9b44-069c3949ef82",
+       "leftValue": "={{ $json.repair }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "234c848d-64fd-4c45-8da8-c1eaa1cf072d",
+   "name": "Fix and Retry?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.3,
+   "position": [
+    2200,
+    -100
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "const gem = (system, user, json = true, temperature = 0.2) => ({ systemInstruction: { parts: [{ text: system }] },\n  contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: { temperature, ...(json ? { responseMimeType: 'application/json' } : {}) } });\n\nconst a = $json, Q = $('Read Question').first().json, C = $('Business Context').first().json;\nconst system = $('Build SQL Request').first().json.body.systemInstruction.parts[0].text;\nconst user = `Question: ${Q.question}\\nYour query:\\n${a.sql}\\nPostgreSQL said: ${a.error}\\nWrite a corrected query. Same JSON format.`;\nreturn [{ json: { body: gem(system, user) } }];"
+   },
+   "id": "6d45f4a4-3cb3-4052-bcb8-c2e9acce475d",
+   "name": "Build Repair Request",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    2420,
+    -200
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "googlePalmApi",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify($json.body) }}",
+    "options": {
+     "timeout": 120000
+    }
+   },
+   "id": "d82e5f93-e7d6-4182-8ff6-260a83945784",
+   "name": "Repair SQL",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    2640,
+    -200
+   ],
+   "credentials": {
+    "googlePalmApi": {
+     "name": "Google Gemini(PaLM) Api account"
+    }
+   },
+   "retryOnFail": true,
+   "maxTries": 3,
+   "waitBetweenTries": 4000,
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "jsCode": "const text = r => (r?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();\nconst pj = s => { try { return JSON.parse(String(s).replace(/^```(json)?|```$/g, '').trim()); } catch (e) { return null; } };\n\n// Checks in n8n before the database's own guard: one SELECT, nothing outside core and analytics.\nconst precheck = sql => {\n  const bare = String(sql || '').replace(/'[^']*'/g, \"''\");\n  if (/\\$/.test(sql)) return 'dollar signs are not allowed';\n  if (/;/.test(bare.replace(/;\\s*$/, ''))) return 'one statement only';\n  if (!/^\\s*(select|with)\\s/i.test(bare)) return 'only SELECT queries are allowed';\n  if (/\\b(insert|update|delete|merge|truncate|drop|alter|create|grant|revoke|copy|call|execute|vacuum|set|lock|pg_sleep|dblink)\\b/i.test(bare)) return 'the query tries to change something';\n  if (/\\b(app|guard|pg_catalog|information_schema|pg_authid|pg_shadow)\\s*\\./i.test(bare) || /\\bpg_(authid|shadow|user|roles)\\b/i.test(bare)) return 'the query reaches outside core and analytics';\n  return '';\n};\nconst guarded = sql => `select guard.run_readonly($G$${String(sql).replace(/;\\s*$/, '')}$G$) as rows`;\n\nconst out = pj(text($json)) || {}, prev = $('Check Result').first().json;\nconst sql = out.sql ? String(out.sql).trim() : '';\nconst why = sql ? precheck(sql) : 'no corrected query';\nreturn [{ json: { ...prev, sql: sql || prev.sql, blocked: why, run: sql && !why ? guarded(sql) : '', repaired: true } }];"
+   },
+   "id": "a728ab38-50e0-44e6-8f31-d60a4eb9b916",
+   "name": "Check Repaired SQL",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    2860,
+    -200
+   ]
+  },
+  {
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "={{ $json.run || 'select null::jsonb as rows' }}",
+    "options": {}
+   },
+   "id": "4de62469-3853-448d-b9f9-3ccf24b05b61",
+   "name": "Run Repaired SQL",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    3080,
+    -200
+   ],
+   "retryOnFail": true,
+   "maxTries": 5,
+   "waitBetweenTries": 5000,
+   "onError": "continueRegularOutput",
+   "alwaysOutputData": true,
+   "credentials": {
+    "postgres": {
+     "id": "YOUR_POSTGRES_CREDENTIAL_ID",
+     "name": "Basira Postgres"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "jsCode": "// Whatever path ran, collect one result.\nconst pick = n => $(n).isExecuted ? $(n).first().json : null;\nlet r = pick('Check SQL');\nconst first = pick('Check Result');\nif (first) r = first;\nconst fixed = pick('Check Repaired SQL');\nif (fixed) { const ran = pick('Run Repaired SQL') || {};\n  const err = ran.error ? String(ran.error.message || ran.error) : '';\n  r = { ...fixed, rows: Array.isArray(ran.rows) ? ran.rows : [], error: fixed.blocked || err }; }\nif (r.blocked && !r.error) r.error = 'blocked: ' + r.blocked;\nreturn [{ json: { ...r, rows: (r.rows || []).slice(0, 200) } }];"
+   },
+   "id": "baab400c-e0f2-4205-9d8f-00b36a07e0b7",
+   "name": "Result",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    3300,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "const gem = (system, user, json = true, temperature = 0.2) => ({ systemInstruction: { parts: [{ text: system }] },\n  contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: { temperature, ...(json ? { responseMimeType: 'application/json' } : {}) } });\n\nconst r = $json, Q = $('Read Question').first().json;\nconst lang = Q.lang === 'ar' ? 'Arabic' : 'English';\nif (!r.sql && r.reply) return [{ json: { body: null, direct: r.reply } }];\nif (r.error) return [{ json: { body: null, direct: /blocked/.test(r.error)\n  ? (Q.lang === 'ar' ? 'لا أستطيع تنفيذ هذا الطلب: بصيرة تقرأ بيانات المبيعات فقط ولا تغيّر أي شيء.' : 'I can’t run that: Basira only reads the sales data and never changes anything.')\n  : (Q.lang === 'ar' ? 'لم أستطع حساب الإجابة. جرّب صياغة السؤال بطريقة أخرى.' : 'I couldn’t work that out. Try asking in a different way.') } }];\nconst system = `You are Basira, a business analyst. Answer in ${lang}, in at most 90 words, using only the numbers in the result rows.\nLead with the answer itself. Money is GBP (£). If the rows are empty, say no matching data was found. No markdown headings.`;\nconst user = `Question: ${Q.question}\\nSQL: ${r.sql}\\nRows (first 40): ${JSON.stringify(r.rows.slice(0, 40))}`;\nreturn [{ json: { body: gem(system, user, false, 0.3) } }];"
+   },
+   "id": "8887fc99-915d-4399-be1d-753966d408da",
+   "name": "Build Answer Request",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    3520,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 3
+     },
+     "conditions": [
+      {
+       "id": "9beed869-4f0c-4cbe-849f-f47447e1428c",
+       "leftValue": "={{ !!$json.body }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "fbef6939-268b-4a0d-b333-3d5402639e9a",
+   "name": "Needs Wording?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.3,
+   "position": [
+    3740,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent",
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "googlePalmApi",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify($json.body) }}",
+    "options": {
+     "timeout": 120000
+    }
+   },
+   "id": "1411e4fc-cbbc-4af6-9004-aa56d5b0c481",
+   "name": "Write Answer",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    3960,
+    0
+   ],
+   "credentials": {
+    "googlePalmApi": {
+     "name": "Google Gemini(PaLM) Api account"
+    }
+   },
+   "retryOnFail": true,
+   "maxTries": 3,
+   "waitBetweenTries": 4000,
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "jsCode": "const text = r => (r?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();\nconst pj = s => { try { return JSON.parse(String(s).replace(/^```(json)?|```$/g, '').trim()); } catch (e) { return null; } };\n\nconst r = $('Result').first().json, Q = $('Read Question').first().json;\nlet answer = $('Build Answer Request').first().json.direct || '';\nif (!answer && $('Write Answer').isExecuted) answer = text($('Write Answer').first().json);\nif (!answer) answer = Q.lang === 'ar' ? 'هذه النتائج من قاعدة البيانات.' : 'Here are the results from the database.';\nconst cols = r.rows.length ? Object.keys(r.rows[0]) : [];\nreturn [{ json: { question: Q.question, lang: Q.lang, channel: Q.channel, title: r.title, chart: r.chart, sql: r.sql || null,\n  columns: cols, rows: r.rows.slice(0, 50), row_count: r.rows.length, answer, ok: !r.error && !!r.sql, blocked: /blocked/.test(r.error || '') || (!r.sql && !!r.reply),\n  error: r.error || '', repaired: !!r.repaired, ms: Date.now() - Q.started } }];"
+   },
+   "id": "2ef833d7-4ba2-431f-aa18-5682401a64d6",
+   "name": "Final Answer",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    4180,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "const lit = v => v === null || v === undefined ? 'null' : '$T$' + String(v).replace(/\\$/g, '＄') + '$T$';\nconst jlit = v => lit(JSON.stringify(v ?? null)) + '::jsonb';\n\nconst a = $json;\nconst sql = `with q as (insert into app.questions (channel, question, lang, sql, ok, blocked_reason, answer, rows, ms)\n  values (${lit(a.channel)}, ${lit(a.question)}, ${lit(a.lang)}, ${lit(a.sql)}, ${a.ok}, ${lit(a.error || null)}, ${lit(a.answer)}, ${a.row_count}, ${a.ms}) returning question_id)\n  insert into app.audit_log (actor, action, detail) select ${lit('analyst:' + a.channel)}, ${lit(a.blocked ? 'question_blocked' : 'question_answered')},\n  jsonb_build_object('question_id', question_id, 'repaired', ${a.repaired}) from q`;\nreturn [{ json: { sql } }];"
+   },
+   "id": "661a644a-75d3-46b1-a1f9-6be47854395d",
+   "name": "Log Row",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    4400,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "={{ $json.sql }}",
+    "options": {}
+   },
+   "id": "5d1bd0c8-af17-4dc6-912f-f610424a0a29",
+   "name": "Log Question",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    4620,
+    100
+   ],
+   "retryOnFail": true,
+   "maxTries": 5,
+   "waitBetweenTries": 5000,
+   "onError": "continueRegularOutput",
+   "alwaysOutputData": true,
+   "credentials": {
+    "postgres": {
+     "id": "YOUR_POSTGRES_CREDENTIAL_ID",
+     "name": "Basira Postgres"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "jsCode": "return [{ json: $('Final Answer').first().json }];"
+   },
+   "id": "8426eaa3-f292-4070-905c-ab03b9207037",
+   "name": "Answer Out",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    4840,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 3
+     },
+     "conditions": [
+      {
+       "id": "8595afdf-ecf1-44ea-8ec3-04eb980500a4",
+       "leftValue": "={{ $('Read Question').first().json.via === 'webhook' }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "cda7ea62-82b9-4adb-b10f-e4585855ebc7",
+   "name": "From Website?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.3,
+   "position": [
+    5060,
+    100
+   ]
+  },
+  {
+   "parameters": {
+    "respondWith": "json",
+    "responseBody": "={{ $json }}",
+    "options": {
+     "responseHeaders": {
+      "entries": [
+       {
+        "name": "Cache-Control",
+        "value": "no-store"
+       }
+      ]
+     }
+    }
+   },
+   "id": "2ab9ed3c-a883-4461-8290-3f22d2cc74f7",
+   "name": "Send Answer",
+   "type": "n8n-nodes-base.respondToWebhook",
+   "typeVersion": 1.1,
+   "position": [
+    5280,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "return [{ json: { question: $('Read Question').first().json.question, answer: $('Build SQL Request').first().json.skip, ok: false, rows: [], columns: [] } }];"
+   },
+   "id": "afdbe7af-6d1e-49e2-85e9-ddd969b54d92",
+   "name": "Not Asked",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1100,
+    220
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 3
+     },
+     "conditions": [
+      {
+       "id": "95c90b4d-0b0f-41d3-ada5-72781601aea2",
+       "leftValue": "={{ $('Read Question').first().json.via === 'webhook' }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "2bfb6db6-535f-49b8-a730-488ccbdc75c2",
+   "name": "Not Asked From Website?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.3,
+   "position": [
+    1320,
+    220
+   ]
+  },
+  {
+   "parameters": {
+    "respondWith": "json",
+    "responseBody": "={{ $json }}",
+    "options": {
+     "responseHeaders": {
+      "entries": [
+       {
+        "name": "Cache-Control",
+        "value": "no-store"
+       }
+      ]
+     }
+    }
+   },
+   "id": "2733c4e8-8c1b-49ae-9fdf-aebf0102b934",
+   "name": "Send Not Asked",
+   "type": "n8n-nodes-base.respondToWebhook",
+   "typeVersion": 1.1,
+   "position": [
+    1540,
+    220
+   ]
+  }
+ ],
+ "connections": {
+  "Ask (website)": {
+   "main": [
+    [
+     {
+      "node": "Read Question",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Ask (other workflows)": {
+   "main": [
+    [
+     {
+      "node": "Read Question",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Read Question": {
+   "main": [
+    [
+     {
+      "node": "Business Context",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Business Context": {
+   "main": [
+    [
+     {
+      "node": "Build SQL Request",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Build SQL Request": {
+   "main": [
+    [
+     {
+      "node": "Question OK?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Question OK?": {
+   "main": [
+    [
+     {
+      "node": "Write SQL",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Not Asked",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Not Asked": {
+   "main": [
+    [
+     {
+      "node": "Not Asked From Website?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Not Asked From Website?": {
+   "main": [
+    [
+     {
+      "node": "Send Not Asked",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Write SQL": {
+   "main": [
+    [
+     {
+      "node": "Check SQL",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Check SQL": {
+   "main": [
+    [
+     {
+      "node": "Run SQL?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Run SQL?": {
+   "main": [
+    [
+     {
+      "node": "Run Guarded SQL",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Result",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Run Guarded SQL": {
+   "main": [
+    [
+     {
+      "node": "Check Result",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Check Result": {
+   "main": [
+    [
+     {
+      "node": "Fix and Retry?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Fix and Retry?": {
+   "main": [
+    [
+     {
+      "node": "Build Repair Request",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Result",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Build Repair Request": {
+   "main": [
+    [
+     {
+      "node": "Repair SQL",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Repair SQL": {
+   "main": [
+    [
+     {
+      "node": "Check Repaired SQL",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Check Repaired SQL": {
+   "main": [
+    [
+     {
+      "node": "Run Repaired SQL",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Run Repaired SQL": {
+   "main": [
+    [
+     {
+      "node": "Result",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Result": {
+   "main": [
+    [
+     {
+      "node": "Build Answer Request",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Build Answer Request": {
+   "main": [
+    [
+     {
+      "node": "Needs Wording?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Needs Wording?": {
+   "main": [
+    [
+     {
+      "node": "Write Answer",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Final Answer",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Write Answer": {
+   "main": [
+    [
+     {
+      "node": "Final Answer",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Final Answer": {
+   "main": [
+    [
+     {
+      "node": "Log Row",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Log Row": {
+   "main": [
+    [
+     {
+      "node": "Log Question",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Log Question": {
+   "main": [
+    [
+     {
+      "node": "Answer Out",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Answer Out": {
+   "main": [
+    [
+     {
+      "node": "From Website?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "From Website?": {
+   "main": [
+    [
+     {
+      "node": "Send Answer",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "timezone": "Africa/Cairo",
+  "callerPolicy": "workflowsFromSameOwner",
+  "errorWorkflow": "YOUR_19_WORKFLOW_ID"
+ },
+ "pinData": {}
+}

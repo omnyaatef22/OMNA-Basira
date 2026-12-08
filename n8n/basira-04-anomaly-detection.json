@@ -1,0 +1,434 @@
+{
+ "name": "Basira 04 · Anomaly Detection",
+ "nodes": [
+  {
+   "parameters": {
+    "rule": {
+     "interval": [
+      {
+       "field": "days",
+       "triggerAtHour": 7,
+       "triggerAtMinute": 50
+      }
+     ]
+    }
+   },
+   "id": "d6494ed6-9c47-4008-88c4-b85f5f9cad16",
+   "name": "Every Morning 07:50",
+   "type": "n8n-nodes-base.scheduleTrigger",
+   "typeVersion": 1.3,
+   "position": [
+    0,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "with d as (select max(day) as day from analytics.daily_kpis where day < app.business_date() and orders > 0),\nbase as (select k.* from analytics.daily_kpis k, d where k.day in (d.day - 7, d.day - 14, d.day - 21, d.day - 28, d.day - 35, d.day - 42, d.day - 49, d.day - 56) and k.orders > 0),\ncur as (select k.* from analytics.daily_kpis k, d where k.day = d.day),\nm as (select * from (values ('revenue'), ('orders'), ('avg_order_value'), ('new_customers'), ('cancelled_value'), ('discount_value')) v(metric))\nselect (select day from d)::text as day, m.metric,\n  case m.metric when 'revenue' then c.revenue when 'orders' then c.orders when 'avg_order_value' then c.avg_order_value when 'new_customers' then c.new_customers when 'cancelled_value' then c.cancelled_value else c.discount_value end as value,\n  (select avg(case m.metric when 'revenue' then revenue when 'orders' then orders when 'avg_order_value' then avg_order_value when 'new_customers' then new_customers when 'cancelled_value' then cancelled_value else discount_value end) from base) as expected,\n  (select stddev_samp(case m.metric when 'revenue' then revenue when 'orders' then orders when 'avg_order_value' then avg_order_value when 'new_customers' then new_customers when 'cancelled_value' then cancelled_value else discount_value end) from base) as sd,\n  app.setting('anomaly_z', '2.5')::numeric as limit_z\nfrom m cross join cur c",
+    "options": {}
+   },
+   "id": "8b7477e5-d4a2-4c82-8579-3aae982e4fdf",
+   "name": "Score Yesterday",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    220,
+    0
+   ],
+   "retryOnFail": true,
+   "maxTries": 5,
+   "waitBetweenTries": 5000,
+   "alwaysOutputData": true,
+   "credentials": {
+    "postgres": {
+     "id": "YOUR_POSTGRES_CREDENTIAL_ID",
+     "name": "Basira Postgres"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "jsCode": "const num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };\nconst gbp = v => '£' + Math.round(num(v)).toLocaleString('en-GB');\nconst lit = v => v === null || v === undefined ? 'null' : '$T$' + String(v).replace(/\\$/g, '＄') + '$T$';\nconst jlit = v => lit(JSON.stringify(v ?? null)) + '::jsonb';\n\n// Same weekday over the previous 8 weeks is the baseline, so Monday is compared with Mondays.\nconst rows = $input.all().map(i => i.json).filter(r => r.metric);\nconst out = rows.map(r => { const sd = Math.max(num(r.sd), num(r.expected) * 0.05, 1); const z = (num(r.value) - num(r.expected)) / sd;\n  return { ...r, z: Math.round(z * 100) / 100, direction: z >= 0 ? 'up' : 'down', flagged: Math.abs(z) >= num(r.limit_z, 2.5) }; });\nconst sql = 'insert into analytics.anomaly_alerts (day, metric, value, expected, z, direction) values ' + out.filter(r => r.flagged).map(r =>\n  `(${lit(r.day)}::date, ${lit(r.metric)}, ${num(r.value)}, ${Math.round(num(r.expected) * 100) / 100}, ${r.z}, ${lit(r.direction)})`).join(', ')\n  + ' on conflict (day, metric) do update set value = excluded.value, expected = excluded.expected, z = excluded.z, direction = excluded.direction returning alert_id, day::text, metric, value, expected, z, direction';\nreturn out.some(r => r.flagged) ? [{ json: { sql, flagged: out.filter(r => r.flagged), all: out } }] : [];"
+   },
+   "id": "1024613d-dd0a-4f94-9e90-14fa7111b2f2",
+   "name": "Flag Anomalies",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    440,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "={{ $json.sql }}",
+    "options": {}
+   },
+   "id": "abf13043-ffdc-4a18-9912-e1db1e5b8343",
+   "name": "Save Alerts",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    660,
+    0
+   ],
+   "retryOnFail": true,
+   "maxTries": 5,
+   "waitBetweenTries": 5000,
+   "alwaysOutputData": true,
+   "credentials": {
+    "postgres": {
+     "id": "YOUR_POSTGRES_CREDENTIAL_ID",
+     "name": "Basira Postgres"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "workflowId": {
+     "__rl": true,
+     "value": "YOUR_15_WORKFLOW_ID",
+     "mode": "id"
+    },
+    "workflowInputs": {
+     "mappingMode": "defineBelow",
+     "value": {
+      "metric": "={{ $json.metric }}",
+      "day": "={{ $json.day }}"
+     },
+     "matchingColumns": [],
+     "schema": [
+      {
+       "id": "metric",
+       "displayName": "metric",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "day",
+       "displayName": "day",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      }
+     ],
+     "attemptToConvertTypes": false,
+     "convertFieldsToString": true
+    },
+    "mode": "each",
+    "options": {
+     "waitForSubWorkflow": true
+    }
+   },
+   "id": "9cae9841-44a4-404f-b54e-c3d2365518c7",
+   "name": "Find Root Cause",
+   "type": "n8n-nodes-base.executeWorkflow",
+   "typeVersion": 1.3,
+   "position": [
+    880,
+    0
+   ],
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "jsCode": "const lit = v => v === null || v === undefined ? 'null' : '$T$' + String(v).replace(/\\$/g, '＄') + '$T$';\nconst jlit = v => lit(JSON.stringify(v ?? null)) + '::jsonb';\n\nconst alerts = $('Save Alerts').all().map(i => i.json), why = $input.all().map(i => i.json);\nconst vals = alerts.map((a, i) => `('anomaly', ${lit(`${a.metric.replace(/_/g, ' ')} ${a.direction} on ${a.day}`)}, ${lit(Math.abs(a.z) >= 4 ? 'high' : 'medium')}, ${jlit({ ...a, explanation: why[i]?.explanation || '' })})`);\nreturn [{ json: { sql: 'insert into app.incidents (kind, title, severity, detail) values ' + vals.join(', ') + ' returning incident_id, title, severity' } }];"
+   },
+   "id": "d0eb951c-a4dc-4344-b1d9-76b9cd803494",
+   "name": "Open Incidents",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1100,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "={{ $json.sql }}",
+    "options": {}
+   },
+   "id": "550f2f0f-5221-43c0-a2a3-dc51e439361f",
+   "name": "Save Incidents",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    1320,
+    0
+   ],
+   "retryOnFail": true,
+   "maxTries": 5,
+   "waitBetweenTries": 5000,
+   "alwaysOutputData": true,
+   "credentials": {
+    "postgres": {
+     "id": "YOUR_POSTGRES_CREDENTIAL_ID",
+     "name": "Basira Postgres"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "select key, value from app.settings",
+    "options": {}
+   },
+   "id": "bf73cc40-2d88-49fb-82b6-5b90a9a72699",
+   "name": "Settings",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    1540,
+    0
+   ],
+   "retryOnFail": true,
+   "maxTries": 5,
+   "waitBetweenTries": 5000,
+   "executeOnce": true,
+   "alwaysOutputData": true,
+   "credentials": {
+    "postgres": {
+     "id": "YOUR_POSTGRES_CREDENTIAL_ID",
+     "name": "Basira Postgres"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "jsCode": "const S = Object.fromEntries($('Settings').all().map(i => [i.json.key, i.json.value]));\nconst num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };\nconst gbp = v => '£' + Math.round(num(v)).toLocaleString('en-GB');\nconst esc = s => String(s ?? '').replace(/[&<>\"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\nconst mail = (title, body) => `<div style=\"font-family:Segoe UI,Arial,sans-serif;max-width:640px;margin:auto;color:#1d2433\">\n<div style=\"background:#0f2a2e;color:#f4efe3;padding:18px 22px;border-radius:10px 10px 0 0\"><div style=\"font-size:12px;letter-spacing:2px;color:#e7b65b\">BASIRA · بصيرة</div>\n<div style=\"font-size:20px;font-weight:600;margin-top:4px\">${esc(title)}</div></div>\n<div style=\"border:1px solid #e4dfd2;border-top:0;padding:18px 22px;border-radius:0 0 10px 10px;line-height:1.55\">${body}</div>\n<div style=\"font-size:11px;color:#8a8f98;margin-top:10px;text-align:center\">Basira replays the UCI Online Retail II dataset (CC BY 4.0, Chen 2012) on a business clock. OMNA Automation Studio portfolio project.</div></div>`;\nconst table = (cols, rows) => `<table style=\"border-collapse:collapse;width:100%;font-size:13px\"><tr>${cols.map(c => `<th style=\"text-align:left;border-bottom:2px solid #0f2a2e;padding:5px\">${esc(c)}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(v => `<td style=\"border-bottom:1px solid #eee;padding:5px\">${esc(v)}</td>`).join('')}</tr>`).join('')}</table>`;\n\nconst alerts = $('Save Alerts').all().map(i => i.json), why = $('Find Root Cause').all().map(i => i.json);\nconst fmt = (m, v) => /value|revenue/.test(m) ? gbp(v) : Math.round(num(v) * 10) / 10;\nconst html = mail(`${alerts.length} unusual number${alerts.length > 1 ? 's' : ''} on ${alerts[0].day}`, alerts.map((a, i) =>\n  `<p><b>${esc(a.metric.replace(/_/g, ' '))}</b> was ${fmt(a.metric, a.value)} against a usual ${fmt(a.metric, a.expected)} (z = ${a.z}).<br>${esc(why[i]?.explanation || '')}</p>`).join(''));\nconst tg = `<b>Basira · anomaly on ${alerts[0].day}</b>\\n` + alerts.map((a, i) => `• ${a.metric.replace(/_/g, ' ')} ${a.direction === 'up' ? '▲' : '▼'} ${fmt(a.metric, a.value)} (usual ${fmt(a.metric, a.expected)})\\n${esc((why[i]?.explanation || '').slice(0, 300))}`).join('\\n');\nreturn [{ json: { email: S.owner_email, chat: S.telegram_chat_id, subject: `Basira · ${alerts.length} anomaly alert${alerts.length > 1 ? 's' : ''} for ${alerts[0].day}`, html, tg: tg.slice(0, 3900) } }];"
+   },
+   "id": "c0230257-2308-4b36-9f69-a7ad57aadad3",
+   "name": "Alert Message",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1760,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "sendTo": "={{ $('Alert Message').first().json.email }}",
+    "subject": "={{ $('Alert Message').first().json.subject }}",
+    "emailType": "html",
+    "message": "={{ $('Alert Message').first().json.html }}",
+    "options": {
+     "appendAttribution": false
+    }
+   },
+   "id": "e776a8d7-b11b-4633-9c84-cb201f3c54c1",
+   "name": "Anomaly Email",
+   "type": "n8n-nodes-base.gmail",
+   "typeVersion": 2.1,
+   "position": [
+    1980,
+    0
+   ],
+   "credentials": {
+    "gmailOAuth2": {
+     "name": "Gmail account"
+    }
+   },
+   "executeOnce": true,
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 3
+     },
+     "conditions": [
+      {
+       "id": "a89504f2-58b7-428e-a80b-1d635c91a4f1",
+       "leftValue": "={{ !!$('Alert Message').first().json.chat && !!$('Alert Message').first().json.tg }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "4351e602-633c-49b6-80bd-e2624d560b6a",
+   "name": "Anomaly Telegram Set?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.3,
+   "position": [
+    2200,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "chatId": "={{ $('Alert Message').first().json.chat }}",
+    "text": "={{ $('Alert Message').first().json.tg }}",
+    "additionalFields": {
+     "appendAttribution": false,
+     "parse_mode": "HTML"
+    }
+   },
+   "id": "204c5810-dc30-49ff-989d-dc7712c091a2",
+   "name": "Anomaly Telegram",
+   "type": "n8n-nodes-base.telegram",
+   "typeVersion": 1.2,
+   "position": [
+    2420,
+    -20
+   ],
+   "credentials": {
+    "telegramApi": {
+     "name": "Telegram account"
+    }
+   },
+   "onError": "continueRegularOutput"
+  }
+ ],
+ "connections": {
+  "Alert Message": {
+   "main": [
+    [
+     {
+      "node": "Anomaly Email",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Anomaly Email": {
+   "main": [
+    [
+     {
+      "node": "Anomaly Telegram Set?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Anomaly Telegram Set?": {
+   "main": [
+    [
+     {
+      "node": "Anomaly Telegram",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Every Morning 07:50": {
+   "main": [
+    [
+     {
+      "node": "Score Yesterday",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Score Yesterday": {
+   "main": [
+    [
+     {
+      "node": "Flag Anomalies",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Flag Anomalies": {
+   "main": [
+    [
+     {
+      "node": "Save Alerts",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Save Alerts": {
+   "main": [
+    [
+     {
+      "node": "Find Root Cause",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Find Root Cause": {
+   "main": [
+    [
+     {
+      "node": "Open Incidents",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Open Incidents": {
+   "main": [
+    [
+     {
+      "node": "Save Incidents",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Save Incidents": {
+   "main": [
+    [
+     {
+      "node": "Settings",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Settings": {
+   "main": [
+    [
+     {
+      "node": "Alert Message",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "timezone": "Africa/Cairo",
+  "callerPolicy": "workflowsFromSameOwner",
+  "errorWorkflow": "YOUR_19_WORKFLOW_ID"
+ },
+ "pinData": {}
+}

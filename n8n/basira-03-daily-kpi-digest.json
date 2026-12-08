@@ -1,0 +1,359 @@
+{
+ "name": "Basira 03 · Daily KPI Digest",
+ "nodes": [
+  {
+   "parameters": {
+    "rule": {
+     "interval": [
+      {
+       "field": "days",
+       "triggerAtHour": 7,
+       "triggerAtMinute": 35
+      }
+     ]
+    }
+   },
+   "id": "d04d5aea-de2f-42fd-a67e-11b9d9c994cb",
+   "name": "Every Morning 07:35",
+   "type": "n8n-nodes-base.scheduleTrigger",
+   "typeVersion": 1.3,
+   "position": [
+    0,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "with d as (select max(day) as day from analytics.daily_kpis where day < app.business_date() and orders > 0),\nk as (select k.* from analytics.daily_kpis k, d where k.day = d.day),\nwk as (select k.* from analytics.daily_kpis k, d where k.day = d.day - 7),\navg28 as (select round(avg(revenue), 2) revenue, round(avg(orders), 1) orders, round(avg(avg_order_value), 2) aov from analytics.daily_kpis k, d where k.day between d.day - 28 and d.day - 1 and orders > 0),\nmtd as (select sum(revenue) cur from analytics.daily_kpis k, d where k.day between date_trunc('month', d.day)::date and d.day),\nmtd_ly as (select sum(revenue) prev from analytics.daily_kpis k, d where k.day between (date_trunc('month', d.day) - interval '1 year')::date and d.day - 364),\ntop_p as (select coalesce(p.description, l.stock_code) item, round(sum(l.line_amount), 2) revenue from core.invoice_lines l join d on l.invoice_date = d.day\n  left join core.products p using (stock_code) where l.line_type = 'product' and l.invoice_type = 'sale' group by 1 order by 2 desc limit 5),\ntop_c as (select l.country, round(sum(l.line_amount), 2) revenue from core.invoice_lines l join d on l.invoice_date = d.day\n  where l.line_type = 'product' and l.invoice_type = 'sale' group by 1 order by 2 desc limit 5)\nselect (select day::text from d) as day, app.business_date()::text today, (select row_to_json(k) from k) k, (select row_to_json(wk) from wk) week_ago,\n  (select row_to_json(avg28) from avg28) avg28, (select cur from mtd) mtd, (select prev from mtd_ly) mtd_last_year,\n  (select json_agg(top_p) from top_p) top_products, (select json_agg(top_c) from top_c) top_countries,\n  (select count(*) from app.incidents where status = 'open') open_incidents, (select count(*) from app.decisions where status = 'pending') pending_decisions",
+    "options": {}
+   },
+   "id": "24a36c87-39bc-4541-80c2-8301cdf9efcd",
+   "name": "Digest Numbers",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    220,
+    0
+   ],
+   "retryOnFail": true,
+   "maxTries": 5,
+   "waitBetweenTries": 5000,
+   "alwaysOutputData": true,
+   "credentials": {
+    "postgres": {
+     "id": "YOUR_POSTGRES_CREDENTIAL_ID",
+     "name": "Basira Postgres"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "select key, value from app.settings",
+    "options": {}
+   },
+   "id": "6b293877-aed0-4fbb-ade1-fa6ebe4e555d",
+   "name": "Settings",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    440,
+    0
+   ],
+   "retryOnFail": true,
+   "maxTries": 5,
+   "waitBetweenTries": 5000,
+   "executeOnce": true,
+   "alwaysOutputData": true,
+   "credentials": {
+    "postgres": {
+     "id": "YOUR_POSTGRES_CREDENTIAL_ID",
+     "name": "Basira Postgres"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "jsCode": "const gem = (system, user, json = true, temperature = 0.2) => ({ systemInstruction: { parts: [{ text: system }] },\n  contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: { temperature, ...(json ? { responseMimeType: 'application/json' } : {}) } });\nconst D = $('Digest Numbers').first().json;\n\nconst system = 'You are Basira, an analyst writing a morning note for the owner of a UK online gift retailer. Write 3 short bullet points in plain English (no markdown symbols other than \"- \"), using only the numbers given. Mention what changed and one thing to watch.';\nreturn [{ json: { body: gem(system, JSON.stringify(D), false, 0.4) } }];"
+   },
+   "id": "e2daa3b2-3dca-47bc-b0ac-954a00399713",
+   "name": "Build Digest Request",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    660,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent",
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "googlePalmApi",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify($json.body) }}",
+    "options": {
+     "timeout": 120000
+    }
+   },
+   "id": "d9a662fc-9ca6-45fd-b082-c452f23fc1cc",
+   "name": "Write Digest",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    880,
+    0
+   ],
+   "credentials": {
+    "googlePalmApi": {
+     "name": "Google Gemini(PaLM) Api account"
+    }
+   },
+   "retryOnFail": true,
+   "maxTries": 3,
+   "waitBetweenTries": 4000,
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "jsCode": "const S = Object.fromEntries($('Settings').all().map(i => [i.json.key, i.json.value]));\nconst text = r => (r?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();\nconst pj = s => { try { return JSON.parse(String(s).replace(/^```(json)?|```$/g, '').trim()); } catch (e) { return null; } };\nconst num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };\nconst gbp = v => '£' + Math.round(num(v)).toLocaleString('en-GB');\nconst esc = s => String(s ?? '').replace(/[&<>\"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\nconst mail = (title, body) => `<div style=\"font-family:Segoe UI,Arial,sans-serif;max-width:640px;margin:auto;color:#1d2433\">\n<div style=\"background:#0f2a2e;color:#f4efe3;padding:18px 22px;border-radius:10px 10px 0 0\"><div style=\"font-size:12px;letter-spacing:2px;color:#e7b65b\">BASIRA · بصيرة</div>\n<div style=\"font-size:20px;font-weight:600;margin-top:4px\">${esc(title)}</div></div>\n<div style=\"border:1px solid #e4dfd2;border-top:0;padding:18px 22px;border-radius:0 0 10px 10px;line-height:1.55\">${body}</div>\n<div style=\"font-size:11px;color:#8a8f98;margin-top:10px;text-align:center\">Basira replays the UCI Online Retail II dataset (CC BY 4.0, Chen 2012) on a business clock. OMNA Automation Studio portfolio project.</div></div>`;\nconst table = (cols, rows) => `<table style=\"border-collapse:collapse;width:100%;font-size:13px\"><tr>${cols.map(c => `<th style=\"text-align:left;border-bottom:2px solid #0f2a2e;padding:5px\">${esc(c)}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(v => `<td style=\"border-bottom:1px solid #eee;padding:5px\">${esc(v)}</td>`).join('')}</tr>`).join('')}</table>`;\n\nconst D = $('Digest Numbers').first().json, k = D.k || {}, wk = D.week_ago || {}, a = D.avg28 || {};\nconst pct = (x, y) => num(y) ? ((num(x) - num(y)) / num(y) * 100).toFixed(1) + '%' : 'n/a';\nconst note = text($json) || 'Numbers are below.';\nconst rows = [['Revenue', gbp(k.revenue), gbp(wk.revenue), pct(k.revenue, wk.revenue), gbp(a.revenue)], ['Orders', k.orders, wk.orders, pct(k.orders, wk.orders), a.orders],\n  ['Avg order value', gbp(k.avg_order_value), gbp(wk.avg_order_value), pct(k.avg_order_value, wk.avg_order_value), gbp(a.aov)], ['New customers', k.new_customers, wk.new_customers, pct(k.new_customers, wk.new_customers), ''],\n  ['Cancelled value', gbp(k.cancelled_value), gbp(wk.cancelled_value), pct(k.cancelled_value, wk.cancelled_value), '']];\nconst html = mail('Daily digest · ' + D.day, `<p style=\"white-space:pre-line\">${esc(note)}</p>` + table(['Metric', D.day, 'Week ago', 'Change', '28-day avg'], rows)\n  + `<p><b>Month to date:</b> ${gbp(D.mtd)} vs ${gbp(D.mtd_last_year)} last year (${pct(D.mtd, D.mtd_last_year)}).</p>`\n  + '<p><b>Top products</b></p>' + table(['Product', 'Revenue'], (D.top_products || []).map(p => [p.item, gbp(p.revenue)]))\n  + `<p style=\"color:#8a8f98\">Open incidents: ${D.open_incidents} · Decisions waiting for you: ${D.pending_decisions}</p>`);\nconst tg = `<b>Basira · ${D.day}</b>\\nRevenue ${gbp(k.revenue)} (${pct(k.revenue, wk.revenue)} vs last week) · ${k.orders} orders\\n\\n${esc(note)}`;\nreturn [{ json: { email: S.owner_email, chat: S.telegram_chat_id, subject: `Basira daily digest · ${D.day} · ${gbp(k.revenue)}`, html, tg: tg.slice(0, 3900) } }];"
+   },
+   "id": "b6d23b88-2b5e-4344-b011-a590f089674b",
+   "name": "Digest Message",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1100,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "sendTo": "={{ $('Digest Message').first().json.email }}",
+    "subject": "={{ $('Digest Message').first().json.subject }}",
+    "emailType": "html",
+    "message": "={{ $('Digest Message').first().json.html }}",
+    "options": {
+     "appendAttribution": false
+    }
+   },
+   "id": "1e31ff07-699f-4487-8ebc-6057202c1d39",
+   "name": "Digest Email",
+   "type": "n8n-nodes-base.gmail",
+   "typeVersion": 2.1,
+   "position": [
+    1320,
+    0
+   ],
+   "credentials": {
+    "gmailOAuth2": {
+     "name": "Gmail account"
+    }
+   },
+   "executeOnce": true,
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 3
+     },
+     "conditions": [
+      {
+       "id": "44b05f1f-d679-4e80-a87d-1e6690789cae",
+       "leftValue": "={{ !!$('Digest Message').first().json.chat && !!$('Digest Message').first().json.tg }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "2471a8bf-acbd-4126-b441-b2404af570c6",
+   "name": "Digest Telegram Set?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.3,
+   "position": [
+    1540,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "chatId": "={{ $('Digest Message').first().json.chat }}",
+    "text": "={{ $('Digest Message').first().json.tg }}",
+    "additionalFields": {
+     "appendAttribution": false,
+     "parse_mode": "HTML"
+    }
+   },
+   "id": "64a80a37-cc13-4c4f-97d5-3a87d1529c03",
+   "name": "Digest Telegram",
+   "type": "n8n-nodes-base.telegram",
+   "typeVersion": 1.2,
+   "position": [
+    1760,
+    -20
+   ],
+   "credentials": {
+    "telegramApi": {
+     "name": "Telegram account"
+    }
+   },
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "=insert into app.audit_log (actor, action, detail) values ('wf03', 'digest_sent', jsonb_build_object('day', '{{ $('Digest Numbers').first().json.day }}'))",
+    "options": {}
+   },
+   "id": "f794e52d-05a3-4399-bd72-b9b5bcab5308",
+   "name": "Log Digest",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    1980,
+    100
+   ],
+   "retryOnFail": true,
+   "maxTries": 5,
+   "waitBetweenTries": 5000,
+   "executeOnce": true,
+   "alwaysOutputData": true,
+   "credentials": {
+    "postgres": {
+     "id": "YOUR_POSTGRES_CREDENTIAL_ID",
+     "name": "Basira Postgres"
+    }
+   }
+  }
+ ],
+ "connections": {
+  "Digest Message": {
+   "main": [
+    [
+     {
+      "node": "Digest Email",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Digest Email": {
+   "main": [
+    [
+     {
+      "node": "Digest Telegram Set?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Digest Telegram Set?": {
+   "main": [
+    [
+     {
+      "node": "Digest Telegram",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Log Digest",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Every Morning 07:35": {
+   "main": [
+    [
+     {
+      "node": "Digest Numbers",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Digest Numbers": {
+   "main": [
+    [
+     {
+      "node": "Settings",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Settings": {
+   "main": [
+    [
+     {
+      "node": "Build Digest Request",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Build Digest Request": {
+   "main": [
+    [
+     {
+      "node": "Write Digest",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Write Digest": {
+   "main": [
+    [
+     {
+      "node": "Digest Message",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Digest Telegram": {
+   "main": [
+    [
+     {
+      "node": "Log Digest",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "timezone": "Africa/Cairo",
+  "callerPolicy": "workflowsFromSameOwner",
+  "errorWorkflow": "YOUR_19_WORKFLOW_ID"
+ },
+ "pinData": {}
+}

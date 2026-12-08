@@ -1,0 +1,510 @@
+{
+ "name": "Basira 08 · Analyst Team (planner, analysts, writer, fact-checker)",
+ "nodes": [
+  {
+   "parameters": {
+    "httpMethod": "POST",
+    "path": "basira-team",
+    "responseMode": "responseNode",
+    "options": {
+     "allowedOrigins": "https://omnyaatef22.github.io"
+    }
+   },
+   "id": "6d085d64-5ac2-4ae2-a610-6c00f010df70",
+   "name": "Team Question (website)",
+   "type": "n8n-nodes-base.webhook",
+   "typeVersion": 2,
+   "position": [
+    0,
+    0
+   ],
+   "webhookId": "01728851-8ab4-4a4f-ac8e-c325d50aec1e"
+  },
+  {
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "select app.business_date()::text as today, (select count(*) from app.audit_log where action = 'team_report' and at > now() - interval '10 minutes')::int as recent",
+    "options": {}
+   },
+   "id": "4626e6d2-762c-45ea-9c74-dbb1abb03bb3",
+   "name": "Team Context",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    220,
+    0
+   ],
+   "retryOnFail": true,
+   "maxTries": 5,
+   "waitBetweenTries": 5000,
+   "alwaysOutputData": true,
+   "credentials": {
+    "postgres": {
+     "id": "YOUR_POSTGRES_CREDENTIAL_ID",
+     "name": "Basira Postgres"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "jsCode": "const gem = (system, user, json = true, temperature = 0.2) => ({ systemInstruction: { parts: [{ text: system }] },\n  contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: { temperature, ...(json ? { responseMimeType: 'application/json' } : {}) } });\n\nconst q = String($('Team Question (website)').first().json.body?.question || '').trim().slice(0, 400), C = $json;\nif (!q) return [{ json: { skip: 'Please type a question.' } }];\nif (C.recent >= 6) return [{ json: { skip: 'The analyst team is busy. Please try again in a few minutes.' } }];\nconst system = `You are the planner in a team of data analysts for a UK online gift retailer (sales data 2009-12 to 2011-12, \"today\" is ${C.today}).\nBreak the business question into 2 to 4 simple data questions that one SQL query each can answer (totals, rankings, trends, comparisons).\nAnswer with JSON only: {\"steps\": [{\"question\": \"...\", \"why\": \"...\"}]}. Keep each question in English and specific about dates.`;\nreturn [{ json: { question: q, lang: /[؀-ۿ]/.test(q) ? 'ar' : 'en', body: gem(system, q) } }];"
+   },
+   "id": "7f442f8d-0be5-415b-a1c7-c6ba63486fbc",
+   "name": "Plan Request",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    440,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 3
+     },
+     "conditions": [
+      {
+       "id": "a2bb2057-8b12-4f40-9e13-444cd2f06880",
+       "leftValue": "={{ !$json.skip }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "adfe588e-d1b7-4d3c-a3fb-1cb05517444e",
+   "name": "Plan OK?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.3,
+   "position": [
+    660,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "googlePalmApi",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify($json.body) }}",
+    "options": {
+     "timeout": 120000
+    }
+   },
+   "id": "bbdfdc51-fd26-44ab-9003-2ca23449ef55",
+   "name": "Planner",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    880,
+    -100
+   ],
+   "credentials": {
+    "googlePalmApi": {
+     "name": "Google Gemini(PaLM) Api account"
+    }
+   },
+   "retryOnFail": true,
+   "maxTries": 3,
+   "waitBetweenTries": 4000,
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "jsCode": "const text = r => (r?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();\nconst pj = s => { try { return JSON.parse(String(s).replace(/^```(json)?|```$/g, '').trim()); } catch (e) { return null; } };\n\nconst plan = pj(text($json)) || {}, steps = (plan.steps || []).filter(s => s && s.question).slice(0, 4);\nif (!steps.length) steps.push({ question: $('Plan Request').first().json.question, why: 'direct answer' });\nreturn steps.map((s, i) => ({ json: { step: i + 1, question: String(s.question).slice(0, 300), why: String(s.why || '') } }));"
+   },
+   "id": "eeaaf7ce-ac2c-4694-a4f0-c3cdf1289ffc",
+   "name": "Steps",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1100,
+    -100
+   ]
+  },
+  {
+   "parameters": {
+    "workflowId": {
+     "__rl": true,
+     "value": "YOUR_01_WORKFLOW_ID",
+     "mode": "id"
+    },
+    "workflowInputs": {
+     "mappingMode": "defineBelow",
+     "value": {
+      "question": "={{ $json.question }}",
+      "channel": "team"
+     },
+     "matchingColumns": [],
+     "schema": [
+      {
+       "id": "question",
+       "displayName": "question",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      },
+      {
+       "id": "channel",
+       "displayName": "channel",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      }
+     ],
+     "attemptToConvertTypes": false,
+     "convertFieldsToString": true
+    },
+    "mode": "each",
+    "options": {
+     "waitForSubWorkflow": true
+    }
+   },
+   "id": "e4bdbb01-8397-4818-ac11-eb316065feed",
+   "name": "Analyst Agents",
+   "type": "n8n-nodes-base.executeWorkflow",
+   "typeVersion": 1.3,
+   "position": [
+    1320,
+    -100
+   ],
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "jsCode": "const gem = (system, user, json = true, temperature = 0.2) => ({ systemInstruction: { parts: [{ text: system }] },\n  contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: { temperature, ...(json ? { responseMimeType: 'application/json' } : {}) } });\n\nconst steps = $('Steps').all().map(i => i.json), got = $input.all().map(i => i.json), P = $('Plan Request').first().json;\nconst findings = steps.map((s, i) => ({ step: s.step, question: s.question, why: s.why, answer: got[i]?.answer || '', rows: (got[i]?.rows || []).slice(0, 15), sql: got[i]?.sql || '' }));\nconst lang = P.lang === 'ar' ? 'Arabic' : 'English';\nconst system = `You are the writer in an analyst team. Write a short brief in ${lang} for the business owner who asked the question.\nUse ONLY numbers that appear in the findings. JSON only: {\"headline\": \"...\", \"points\": [\"...\", \"...\"], \"recommendation\": \"...\", \"caveat\": \"...\"}`;\nreturn [{ json: { findings, body: gem(system, `Question: ${P.question}\\nFindings: ${JSON.stringify(findings)}`, true, 0.3) } }];"
+   },
+   "id": "ad5fefa4-e95d-4454-9df1-8c0d347143ff",
+   "name": "Writer Request",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1540,
+    -100
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "googlePalmApi",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify($json.body) }}",
+    "options": {
+     "timeout": 120000
+    }
+   },
+   "id": "e31510d1-2e9d-4d05-92a7-52e5c6654086",
+   "name": "Writer",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    1760,
+    -100
+   ],
+   "credentials": {
+    "googlePalmApi": {
+     "name": "Google Gemini(PaLM) Api account"
+    }
+   },
+   "retryOnFail": true,
+   "maxTries": 3,
+   "waitBetweenTries": 4000,
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "jsCode": "const text = r => (r?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();\nconst pj = s => { try { return JSON.parse(String(s).replace(/^```(json)?|```$/g, '').trim()); } catch (e) { return null; } };\nconst lit = v => v === null || v === undefined ? 'null' : '$T$' + String(v).replace(/\\$/g, '＄') + '$T$';\nconst jlit = v => lit(JSON.stringify(v ?? null)) + '::jsonb';\n\n// Every number in the brief must appear (rounded) somewhere in the analysts' results.\nconst brief = pj(text($json)) || {}, F = $('Writer Request').first().json.findings, P = $('Plan Request').first().json;\nconst pool = []; const walk = v => { if (v && typeof v === 'object') Object.values(v).forEach(walk); else { const n = Number(v); if (Number.isFinite(n)) pool.push(n); } };\nF.forEach(f => walk(f.rows));\nconst words = [brief.headline, ...(brief.points || []), brief.recommendation].join(' ');\nconst nums = (words.match(/\\d[\\d,]*\\.?\\d*/g) || []).map(s => Number(s.replace(/,/g, ''))).filter(n => n >= 10 && !(n >= 2009 && n <= 2012));\nconst ok = n => pool.some(p => Math.abs(Math.abs(p) - n) <= Math.max(1, n * 0.01) || Math.abs(Math.abs(p) * 100 - n) <= 1);\nconst unchecked = nums.filter(n => !ok(n));\nconst report = { question: P.question, lang: P.lang, ...brief, findings: F, fact_check: { numbers: nums.length, verified: nums.length - unchecked.length, unverified: unchecked } };\nreturn [{ json: { report, sql: `insert into app.audit_log (actor, action, detail) values ('wf08', 'team_report', ${jlit({ question: P.question, steps: F.length, unverified: unchecked.length })})` } }];"
+   },
+   "id": "7242c575-a257-4413-91f9-20deeff11579",
+   "name": "Fact Check",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1980,
+    -100
+   ]
+  },
+  {
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "={{ $json.sql }}",
+    "options": {}
+   },
+   "id": "1a1e76a9-78cd-4c8f-86af-792e11be9110",
+   "name": "Log Report",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    2200,
+    -100
+   ],
+   "retryOnFail": true,
+   "maxTries": 5,
+   "waitBetweenTries": 5000,
+   "onError": "continueRegularOutput",
+   "alwaysOutputData": true,
+   "credentials": {
+    "postgres": {
+     "id": "YOUR_POSTGRES_CREDENTIAL_ID",
+     "name": "Basira Postgres"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "jsCode": "return [{ json: $('Fact Check').first().json.report }];"
+   },
+   "id": "b3ee081f-d295-450d-9cf8-a8b463097435",
+   "name": "Report Out",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    2420,
+    -100
+   ]
+  },
+  {
+   "parameters": {
+    "respondWith": "json",
+    "responseBody": "={{ $json }}",
+    "options": {
+     "responseHeaders": {
+      "entries": [
+       {
+        "name": "Cache-Control",
+        "value": "no-store"
+       }
+      ]
+     }
+    }
+   },
+   "id": "5e98ebad-9e5e-424b-8e8e-ff0816f0725e",
+   "name": "Send Report",
+   "type": "n8n-nodes-base.respondToWebhook",
+   "typeVersion": 1.1,
+   "position": [
+    2640,
+    -100
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "return [{ json: { error: $json.skip } }];"
+   },
+   "id": "59b60e08-c57e-4570-ae6c-c4fdeea9bd0e",
+   "name": "Team Busy",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    880,
+    120
+   ]
+  },
+  {
+   "parameters": {
+    "respondWith": "json",
+    "responseBody": "={{ $json }}",
+    "options": {
+     "responseHeaders": {
+      "entries": [
+       {
+        "name": "Cache-Control",
+        "value": "no-store"
+       }
+      ]
+     }
+    }
+   },
+   "id": "8da2dbaa-fa1e-4840-a654-57511728bb75",
+   "name": "Send Busy",
+   "type": "n8n-nodes-base.respondToWebhook",
+   "typeVersion": 1.1,
+   "position": [
+    1100,
+    120
+   ]
+  }
+ ],
+ "connections": {
+  "Team Question (website)": {
+   "main": [
+    [
+     {
+      "node": "Team Context",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Team Context": {
+   "main": [
+    [
+     {
+      "node": "Plan Request",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Plan Request": {
+   "main": [
+    [
+     {
+      "node": "Plan OK?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Plan OK?": {
+   "main": [
+    [
+     {
+      "node": "Planner",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Team Busy",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Team Busy": {
+   "main": [
+    [
+     {
+      "node": "Send Busy",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Planner": {
+   "main": [
+    [
+     {
+      "node": "Steps",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Steps": {
+   "main": [
+    [
+     {
+      "node": "Analyst Agents",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Analyst Agents": {
+   "main": [
+    [
+     {
+      "node": "Writer Request",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Writer Request": {
+   "main": [
+    [
+     {
+      "node": "Writer",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Writer": {
+   "main": [
+    [
+     {
+      "node": "Fact Check",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Fact Check": {
+   "main": [
+    [
+     {
+      "node": "Log Report",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Log Report": {
+   "main": [
+    [
+     {
+      "node": "Report Out",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Report Out": {
+   "main": [
+    [
+     {
+      "node": "Send Report",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "timezone": "Africa/Cairo",
+  "callerPolicy": "workflowsFromSameOwner",
+  "errorWorkflow": "YOUR_19_WORKFLOW_ID"
+ },
+ "pinData": {}
+}

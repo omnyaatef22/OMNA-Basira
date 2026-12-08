@@ -1,0 +1,520 @@
+{
+ "name": "Basira 05 · Model Monitor (MLOps)",
+ "nodes": [
+  {
+   "parameters": {
+    "rule": {
+     "interval": [
+      {
+       "field": "days",
+       "triggerAtHour": 9,
+       "triggerAtMinute": 5
+      }
+     ]
+    }
+   },
+   "id": "20f731d1-307b-4cee-b761-26ed323413e2",
+   "name": "Every Day 09:05",
+   "type": "n8n-nodes-base.scheduleTrigger",
+   "typeVersion": 1.3,
+   "position": [
+    0,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "with u as (update analytics.forecasts f set actual = k.revenue from analytics.daily_kpis k\n    where k.day = f.target_date and f.actual is null and f.target_date < app.business_date() returning 1),\nfc as (select f.horizon <= 7 as short, abs(f.yhat - k.revenue) / nullif(k.revenue, 0) as ape, (k.revenue between f.lo and f.hi) as inside\n    from analytics.forecasts f join analytics.daily_kpis k on k.day = f.target_date\n    where f.target_date < app.business_date() and f.target_date >= app.business_date() - 35 and k.orders > 0\n      and f.as_of = (select max(as_of) from analytics.forecasts f2 where f2.target_date = f.target_date and f2.as_of < f.target_date)),\nch as (select c.customer_id, c.segment, exists (select 1 from core.invoice_lines l where l.customer_id = c.customer_id and l.invoice_type = 'sale'\n      and l.invoice_date > c.scored_at and l.invoice_date <= c.scored_at + 60) as came_back\n    from analytics.churn_scores c where c.scored_at between app.business_date() - 120 and app.business_date() - 60)\nselect (select count(*) from u) as actuals_filled,\n  (select round(avg(ape)::numeric, 4) from fc where short) as mape_7d, (select count(*) from fc where short) as forecast_points,\n  (select round(avg(inside::int)::numeric, 3) from fc) as interval_coverage,\n  (select round(avg((not came_back)::int)::numeric, 3) from ch where segment in ('at_risk', 'lost')) as churn_precision,\n  (select round(avg(came_back::int)::numeric, 3) from ch where segment in ('champion', 'loyal')) as loyal_return_rate,\n  (select count(*) from ch) as churn_points, app.setting('mape_limit', '0.25')::numeric as mape_limit",
+    "options": {}
+   },
+   "id": "084447b5-41be-4fb8-a5aa-0be71bf581df",
+   "name": "Measure Models",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    220,
+    0
+   ],
+   "retryOnFail": true,
+   "maxTries": 5,
+   "waitBetweenTries": 5000,
+   "alwaysOutputData": true,
+   "credentials": {
+    "postgres": {
+     "id": "YOUR_POSTGRES_CREDENTIAL_ID",
+     "name": "Basira Postgres"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "jsCode": "const lit = v => v === null || v === undefined ? 'null' : '$T$' + String(v).replace(/\\$/g, '＄') + '$T$';\nconst jlit = v => lit(JSON.stringify(v ?? null)) + '::jsonb';\nconst num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };\nconst gbp = v => '£' + Math.round(num(v)).toLocaleString('en-GB');\n\nconst m = $json, issues = [];\nif (num(m.forecast_points) >= 10 && num(m.mape_7d) > num(m.mape_limit)) issues.push(`forecast error ${(num(m.mape_7d) * 100).toFixed(1)}% is above the ${(num(m.mape_limit) * 100).toFixed(0)}% limit`);\nif (num(m.forecast_points) >= 10 && num(m.interval_coverage) < 0.7) issues.push(`only ${(num(m.interval_coverage) * 100).toFixed(0)}% of actual days fell inside the forecast range`);\nif (num(m.churn_points) >= 50 && num(m.churn_precision) < 0.5) issues.push(`only ${(num(m.churn_precision) * 100).toFixed(0)}% of customers flagged at risk actually stayed away`);\nconst runs = [['forecast', 'mape_7d', m.mape_7d], ['forecast', 'interval_coverage', m.interval_coverage], ['churn', 'precision_60d', m.churn_precision], ['churn', 'loyal_return_rate', m.loyal_return_rate]]\n  .filter(r => r[2] !== null && r[2] !== undefined);\nlet sql = runs.length ? 'insert into analytics.model_runs (model, metric, value, detail) values ' + runs.map(r => `(${lit(r[0])}, ${lit(r[1])}, ${num(r[2])}, ${jlit({ points: r[0] === 'forecast' ? m.forecast_points : m.churn_points })})`).join(', ') : 'select 1';\nreturn [{ json: { ...m, issues, sql, retrain: issues.some(i => /forecast/.test(i)) } }];"
+   },
+   "id": "d7a68938-1c70-43bb-a328-05e2b5938766",
+   "name": "Judge Models",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    440,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "={{ $json.sql }}",
+    "options": {}
+   },
+   "id": "ff9e6659-73bb-43e7-a4bd-e02488cc2535",
+   "name": "Log Model Health",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    660,
+    0
+   ],
+   "retryOnFail": true,
+   "maxTries": 5,
+   "waitBetweenTries": 5000,
+   "alwaysOutputData": true,
+   "credentials": {
+    "postgres": {
+     "id": "YOUR_POSTGRES_CREDENTIAL_ID",
+     "name": "Basira Postgres"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 3
+     },
+     "conditions": [
+      {
+       "id": "a955fa57-b77b-4a12-b0a9-213c7a154ac7",
+       "leftValue": "={{ $('Judge Models').first().json.retrain }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "9ebd8aef-26cd-4137-ab89-1a2d80c1a6c5",
+   "name": "Forecast Drifting?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.3,
+   "position": [
+    880,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "workflowId": {
+     "__rl": true,
+     "value": "YOUR_11_WORKFLOW_ID",
+     "mode": "id"
+    },
+    "workflowInputs": {
+     "mappingMode": "defineBelow",
+     "value": {
+      "mode": "retrain"
+     },
+     "matchingColumns": [],
+     "schema": [
+      {
+       "id": "mode",
+       "displayName": "mode",
+       "required": false,
+       "defaultMatch": false,
+       "display": true,
+       "type": "string",
+       "canBeUsedToMatch": true,
+       "removed": false
+      }
+     ],
+     "attemptToConvertTypes": false,
+     "convertFieldsToString": true
+    },
+    "mode": "once",
+    "options": {
+     "waitForSubWorkflow": true
+    }
+   },
+   "id": "ea2def15-40cb-4d06-9c40-b47024743eb5",
+   "name": "Retrain Forecast",
+   "type": "n8n-nodes-base.executeWorkflow",
+   "typeVersion": 1.3,
+   "position": [
+    1100,
+    -100
+   ],
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 3
+     },
+     "conditions": [
+      {
+       "id": "0f35fe69-9302-4ac6-adbd-b18360315f90",
+       "leftValue": "={{ $('Judge Models').first().json.issues.length > 0 }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "64408066-a2e5-4125-acd7-aea7d812afa2",
+   "name": "Any Issue?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.3,
+   "position": [
+    1320,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "const lit = v => v === null || v === undefined ? 'null' : '$T$' + String(v).replace(/\\$/g, '＄') + '$T$';\nconst jlit = v => lit(JSON.stringify(v ?? null)) + '::jsonb';\n\nconst m = $('Judge Models').first().json;\nreturn [{ json: { sql: `insert into app.incidents (kind, title, severity, detail) values ('model', 'Model health check found ${m.issues.length} issue(s)', 'medium', ${jlit(m)}) returning incident_id` } }];"
+   },
+   "id": "9e2d8ca7-4dc5-4a39-aee1-e7c16b370cbf",
+   "name": "Model Incident",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1540,
+    -100
+   ]
+  },
+  {
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "={{ $json.sql }}",
+    "options": {}
+   },
+   "id": "abb7642d-9241-4d5e-b34f-5b55b887b295",
+   "name": "Save Model Incident",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    1760,
+    -100
+   ],
+   "retryOnFail": true,
+   "maxTries": 5,
+   "waitBetweenTries": 5000,
+   "alwaysOutputData": true,
+   "credentials": {
+    "postgres": {
+     "id": "YOUR_POSTGRES_CREDENTIAL_ID",
+     "name": "Basira Postgres"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "select key, value from app.settings",
+    "options": {}
+   },
+   "id": "e2dc9bab-79ee-45c1-85df-c04b2cea7df6",
+   "name": "Settings",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    1980,
+    -100
+   ],
+   "retryOnFail": true,
+   "maxTries": 5,
+   "waitBetweenTries": 5000,
+   "executeOnce": true,
+   "alwaysOutputData": true,
+   "credentials": {
+    "postgres": {
+     "id": "YOUR_POSTGRES_CREDENTIAL_ID",
+     "name": "Basira Postgres"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "jsCode": "const S = Object.fromEntries($('Settings').all().map(i => [i.json.key, i.json.value]));\nconst esc = s => String(s ?? '').replace(/[&<>\"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\nconst mail = (title, body) => `<div style=\"font-family:Segoe UI,Arial,sans-serif;max-width:640px;margin:auto;color:#1d2433\">\n<div style=\"background:#0f2a2e;color:#f4efe3;padding:18px 22px;border-radius:10px 10px 0 0\"><div style=\"font-size:12px;letter-spacing:2px;color:#e7b65b\">BASIRA · بصيرة</div>\n<div style=\"font-size:20px;font-weight:600;margin-top:4px\">${esc(title)}</div></div>\n<div style=\"border:1px solid #e4dfd2;border-top:0;padding:18px 22px;border-radius:0 0 10px 10px;line-height:1.55\">${body}</div>\n<div style=\"font-size:11px;color:#8a8f98;margin-top:10px;text-align:center\">Basira replays the UCI Online Retail II dataset (CC BY 4.0, Chen 2012) on a business clock. OMNA Automation Studio portfolio project.</div></div>`;\nconst table = (cols, rows) => `<table style=\"border-collapse:collapse;width:100%;font-size:13px\"><tr>${cols.map(c => `<th style=\"text-align:left;border-bottom:2px solid #0f2a2e;padding:5px\">${esc(c)}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(v => `<td style=\"border-bottom:1px solid #eee;padding:5px\">${esc(v)}</td>`).join('')}</tr>`).join('')}</table>`;\n\nconst m = $('Judge Models').first().json;\nconst html = mail('Model health check', '<p>Basira checked its own models against what actually happened:</p><ul>' + m.issues.map(i => `<li>${esc(i)}</li>`).join('') + '</ul>'\n  + (m.retrain ? '<p>The forecast was retrained automatically with a fresh parameter search.</p>' : ''));\nreturn [{ json: { email: S.owner_email, chat: S.telegram_chat_id, subject: 'Basira · model health issue', html, tg: '<b>Basira · model check</b>\\n' + m.issues.map(i => '• ' + i).join('\\n') } }];"
+   },
+   "id": "7373f3ae-03c1-460b-bb03-6dc76e48bac4",
+   "name": "Model Message",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    2200,
+    -100
+   ]
+  },
+  {
+   "parameters": {
+    "sendTo": "={{ $('Model Message').first().json.email }}",
+    "subject": "={{ $('Model Message').first().json.subject }}",
+    "emailType": "html",
+    "message": "={{ $('Model Message').first().json.html }}",
+    "options": {
+     "appendAttribution": false
+    }
+   },
+   "id": "7e7e0c04-0e53-489a-b28f-ddd8ef89c273",
+   "name": "Model Email",
+   "type": "n8n-nodes-base.gmail",
+   "typeVersion": 2.1,
+   "position": [
+    2420,
+    -100
+   ],
+   "credentials": {
+    "gmailOAuth2": {
+     "name": "Gmail account"
+    }
+   },
+   "executeOnce": true,
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "conditions": {
+     "options": {
+      "caseSensitive": true,
+      "leftValue": "",
+      "typeValidation": "loose",
+      "version": 3
+     },
+     "conditions": [
+      {
+       "id": "06cabaab-4c90-46bb-aea6-79a33cf28dd6",
+       "leftValue": "={{ !!$('Model Message').first().json.chat && !!$('Model Message').first().json.tg }}",
+       "rightValue": "",
+       "operator": {
+        "type": "boolean",
+        "operation": "true",
+        "singleValue": true
+       }
+      }
+     ],
+     "combinator": "and"
+    },
+    "options": {}
+   },
+   "id": "b695e1ab-203e-41a9-98cf-9392642e36ab",
+   "name": "Model Telegram Set?",
+   "type": "n8n-nodes-base.if",
+   "typeVersion": 2.3,
+   "position": [
+    2640,
+    -100
+   ]
+  },
+  {
+   "parameters": {
+    "chatId": "={{ $('Model Message').first().json.chat }}",
+    "text": "={{ $('Model Message').first().json.tg }}",
+    "additionalFields": {
+     "appendAttribution": false,
+     "parse_mode": "HTML"
+    }
+   },
+   "id": "586d69d7-a3c6-4ea1-98a5-663b9cf042fd",
+   "name": "Model Telegram",
+   "type": "n8n-nodes-base.telegram",
+   "typeVersion": 1.2,
+   "position": [
+    2860,
+    -120
+   ],
+   "credentials": {
+    "telegramApi": {
+     "name": "Telegram account"
+    }
+   },
+   "onError": "continueRegularOutput"
+  }
+ ],
+ "connections": {
+  "Model Message": {
+   "main": [
+    [
+     {
+      "node": "Model Email",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Model Email": {
+   "main": [
+    [
+     {
+      "node": "Model Telegram Set?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Model Telegram Set?": {
+   "main": [
+    [
+     {
+      "node": "Model Telegram",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Every Day 09:05": {
+   "main": [
+    [
+     {
+      "node": "Measure Models",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Measure Models": {
+   "main": [
+    [
+     {
+      "node": "Judge Models",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Judge Models": {
+   "main": [
+    [
+     {
+      "node": "Log Model Health",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Log Model Health": {
+   "main": [
+    [
+     {
+      "node": "Forecast Drifting?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Forecast Drifting?": {
+   "main": [
+    [
+     {
+      "node": "Retrain Forecast",
+      "type": "main",
+      "index": 0
+     }
+    ],
+    [
+     {
+      "node": "Any Issue?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Retrain Forecast": {
+   "main": [
+    [
+     {
+      "node": "Any Issue?",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Any Issue?": {
+   "main": [
+    [
+     {
+      "node": "Model Incident",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Model Incident": {
+   "main": [
+    [
+     {
+      "node": "Save Model Incident",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Save Model Incident": {
+   "main": [
+    [
+     {
+      "node": "Settings",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Settings": {
+   "main": [
+    [
+     {
+      "node": "Model Message",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "timezone": "Africa/Cairo",
+  "callerPolicy": "workflowsFromSameOwner",
+  "errorWorkflow": "YOUR_19_WORKFLOW_ID"
+ },
+ "pinData": {}
+}

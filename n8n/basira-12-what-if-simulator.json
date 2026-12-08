@@ -1,0 +1,242 @@
+{
+ "name": "Basira 12 · What-If Simulator",
+ "nodes": [
+  {
+   "parameters": {
+    "httpMethod": "POST",
+    "path": "basira-whatif",
+    "responseMode": "responseNode",
+    "options": {
+     "allowedOrigins": "https://omnyaatef22.github.io"
+    }
+   },
+   "id": "c6290700-b1f8-4240-9d2b-cc7800c0f49c",
+   "name": "Scenario (website)",
+   "type": "n8n-nodes-base.webhook",
+   "typeVersion": 2,
+   "position": [
+    0,
+    0
+   ],
+   "webhookId": "8550b602-5f3b-43e3-b15e-cee9e5d0fd4b"
+  },
+  {
+   "parameters": {
+    "jsCode": "const b = $json.body || {}, clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, Number(v) || 0));\nconst s = { price_pct: clamp(b.price_pct, -30, 30), discount_pct: clamp(b.discount_pct, 0, 30), retention_pct: clamp(b.retention_pct, 0, 50),\n  country: String(b.country || '').replace(/[^A-Za-z .'-]/g, '').slice(0, 40), lang: b.lang === 'ar' ? 'ar' : 'en' };\nreturn [{ json: s }];"
+   },
+   "id": "eb1ef05c-0570-43e7-9c6d-243e38294f59",
+   "name": "Read Scenario",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    220,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "operation": "executeQuery",
+    "query": "=with d as (select app.business_date() as today), l as (select l.* from core.invoice_lines l, d where l.invoice_date > d.today - 90 and l.invoice_date <= d.today and l.line_type = 'product' and l.invoice_type = 'sale'{{ $json.country ? \" and l.country = '\" + $json.country.replace(/'/g, \"''\") + \"'\" : '' }})\nselect round(sum(line_amount)) as revenue_90d, sum(quantity) as units_90d, count(distinct invoice) as orders_90d, count(distinct customer_id) as customers_90d,\n (select value from analytics.model_runs where model = 'pricing' and metric = 'median_elasticity' order by at desc limit 1) as elasticity,\n (select sum(monetary) from analytics.churn_scores where segment = 'at_risk' and scored_at = (select max(scored_at) from analytics.churn_scores){{ $json.country ? \" and customer_id in (select customer_id from core.customers where country = '\" + $json.country.replace(/'/g, \"''\") + \"')\" : '' }}) as at_risk_value from l",
+    "options": {}
+   },
+   "id": "ae8335ba-442b-43e9-9016-c42de407e78b",
+   "name": "Baseline",
+   "type": "n8n-nodes-base.postgres",
+   "typeVersion": 2.6,
+   "position": [
+    440,
+    0
+   ],
+   "retryOnFail": true,
+   "maxTries": 5,
+   "waitBetweenTries": 5000,
+   "alwaysOutputData": true,
+   "credentials": {
+    "postgres": {
+     "id": "YOUR_POSTGRES_CREDENTIAL_ID",
+     "name": "Basira Postgres"
+    }
+   }
+  },
+  {
+   "parameters": {
+    "jsCode": "const num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };\nconst gbp = v => '£' + Math.round(num(v)).toLocaleString('en-GB');\n\n// Constant-elasticity demand: units change by (1 + price change) ^ elasticity. Discounts act as a price cut on the share of orders that use them.\nconst s = $('Read Scenario').first().json, B = $json;\nconst e = Math.min(-0.5, Math.max(-2.5, num(B.elasticity, -1.2)));\nconst R = num(B.revenue_90d), U = num(B.units_90d), p = s.price_pct / 100, dsc = s.discount_pct / 100, share = 0.35;\nconst priceEff = Math.pow(1 + p, 1 + e) - 1;                                  // revenue change from the list price move\nconst discEff = share * (Math.pow(1 - dsc, 1 + e) - 1);                         // revenue change on orders that take the discount\nconst retained = num(B.at_risk_value) * (s.retention_pct / 100) / 4;           // a quarter of a year of at-risk spend kept\nconst newRev = R * (1 + priceEff) * (1 + discEff) + retained;\nconst units = U * Math.pow(1 + p, e) * (1 + share * (Math.pow(1 - dsc, e) - 1));\nreturn [{ json: { scenario: s, elasticity: Math.round(e * 100) / 100, baseline: { revenue_90d: R, units_90d: U, orders_90d: num(B.orders_90d), at_risk_value: num(B.at_risk_value) },\n  result: { revenue_90d: Math.round(newRev), revenue_change: Math.round(newRev - R), revenue_change_pct: R ? Math.round((newRev - R) / R * 1000) / 10 : 0, units_90d: Math.round(units),\n    from_price: Math.round(R * priceEff), from_discount: Math.round(R * (1 + priceEff) * discEff), from_retention: Math.round(retained) } } }];"
+   },
+   "id": "d6fbf77d-cfde-4e13-8403-66422ffc8ecc",
+   "name": "Simulate",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    660,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "jsCode": "const gem = (system, user, json = true, temperature = 0.2) => ({ systemInstruction: { parts: [{ text: system }] },\n  contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: { temperature, ...(json ? { responseMimeType: 'application/json' } : {}) } });\n\nconst x = $json, lang = x.scenario.lang === 'ar' ? 'Arabic' : 'English';\nconst system = `You are Basira. In ${lang}, explain this what-if result to a shop owner in 3 short sentences: what moves revenue most, and one risk of the assumption. Use only the numbers given. Money is GBP.`;\nreturn [{ json: { body: gem(system, JSON.stringify(x), false, 0.3) } }];"
+   },
+   "id": "fc12473b-f591-4af1-bc83-695c21372ea5",
+   "name": "Explain Request",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    880,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "method": "POST",
+    "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent",
+    "authentication": "predefinedCredentialType",
+    "nodeCredentialType": "googlePalmApi",
+    "sendBody": true,
+    "specifyBody": "json",
+    "jsonBody": "={{ JSON.stringify($json.body) }}",
+    "options": {
+     "timeout": 120000
+    }
+   },
+   "id": "fc7efc16-978f-4d87-a40a-e4d1a7f9fae9",
+   "name": "Explain Scenario",
+   "type": "n8n-nodes-base.httpRequest",
+   "typeVersion": 4.2,
+   "position": [
+    1100,
+    0
+   ],
+   "credentials": {
+    "googlePalmApi": {
+     "name": "Google Gemini(PaLM) Api account"
+    }
+   },
+   "retryOnFail": true,
+   "maxTries": 3,
+   "waitBetweenTries": 4000,
+   "onError": "continueRegularOutput"
+  },
+  {
+   "parameters": {
+    "jsCode": "const text = r => (r?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();\nconst pj = s => { try { return JSON.parse(String(s).replace(/^```(json)?|```$/g, '').trim()); } catch (e) { return null; } };\nconst x = $('Simulate').first().json;\nreturn [{ json: { ...x, explanation: text($json) || '' } }];"
+   },
+   "id": "b8e2252d-ba72-41eb-adf1-be1cedd2b5b8",
+   "name": "Scenario Answer",
+   "type": "n8n-nodes-base.code",
+   "typeVersion": 2,
+   "position": [
+    1320,
+    0
+   ]
+  },
+  {
+   "parameters": {
+    "respondWith": "json",
+    "responseBody": "={{ $json }}",
+    "options": {
+     "responseHeaders": {
+      "entries": [
+       {
+        "name": "Cache-Control",
+        "value": "no-store"
+       }
+      ]
+     }
+    }
+   },
+   "id": "b4c29b59-cb0e-4387-a1b5-77080557d215",
+   "name": "Send Scenario",
+   "type": "n8n-nodes-base.respondToWebhook",
+   "typeVersion": 1.1,
+   "position": [
+    1540,
+    0
+   ]
+  }
+ ],
+ "connections": {
+  "Scenario (website)": {
+   "main": [
+    [
+     {
+      "node": "Read Scenario",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Read Scenario": {
+   "main": [
+    [
+     {
+      "node": "Baseline",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Baseline": {
+   "main": [
+    [
+     {
+      "node": "Simulate",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Simulate": {
+   "main": [
+    [
+     {
+      "node": "Explain Request",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Explain Request": {
+   "main": [
+    [
+     {
+      "node": "Explain Scenario",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Explain Scenario": {
+   "main": [
+    [
+     {
+      "node": "Scenario Answer",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  },
+  "Scenario Answer": {
+   "main": [
+    [
+     {
+      "node": "Send Scenario",
+      "type": "main",
+      "index": 0
+     }
+    ]
+   ]
+  }
+ },
+ "settings": {
+  "executionOrder": "v1",
+  "timezone": "Africa/Cairo",
+  "callerPolicy": "workflowsFromSameOwner",
+  "errorWorkflow": "YOUR_19_WORKFLOW_ID"
+ },
+ "pinData": {}
+}
