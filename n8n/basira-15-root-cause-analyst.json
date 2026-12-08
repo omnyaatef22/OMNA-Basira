@@ -14,7 +14,7 @@
      ]
     }
    },
-   "id": "231b62e9-3a17-46b6-a2ec-caf1ba1c6ff1",
+   "id": "9fe9ea50-c348-4c1b-a322-f2486d20b691",
    "name": "Explain (other workflows)",
    "type": "n8n-nodes-base.executeWorkflowTrigger",
    "typeVersion": 1.1,
@@ -32,7 +32,7 @@
      "allowedOrigins": "https://omnyaatef22.github.io"
     }
    },
-   "id": "c905f393-bdd2-423e-a93f-b2f1c6019475",
+   "id": "533f5b96-bff2-450c-9264-73785e619e0b",
    "name": "Explain (website)",
    "type": "n8n-nodes-base.webhook",
    "typeVersion": 2,
@@ -40,13 +40,13 @@
     0,
     200
    ],
-   "webhookId": "d73d175d-7483-4455-9f85-fb667c12c2a9"
+   "webhookId": "1028576c-b6f5-4087-95bb-f75e4e284528"
   },
   {
    "parameters": {
     "jsCode": "const src = $json.query || $json, metric = String(src.metric || 'revenue').replace(/[^a-z_]/g, '').slice(0, 30) || 'revenue';\nconst day = /^\\d{4}-\\d{2}-\\d{2}$/.test(String(src.day || '')) ? String(src.day) : '';\nreturn [{ json: { metric, day, web: !!$json.query } }];"
    },
-   "id": "2e26e19d-7f2c-4d7f-b9e1-afe43d73fd33",
+   "id": "78ec8191-8183-4908-a49e-4c106c24dab2",
    "name": "Read Request",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -61,7 +61,7 @@
     "query": "=with p as (select {{ $json.day ? \"'\" + $json.day + \"'::date\" : \"(select max(day) from analytics.daily_kpis where day < app.business_date() and orders > 0)\" }} as day),\nb as (select p.day - 7 * g as d from p, generate_series(1, 8) g),\ncur as (select l.* from core.invoice_lines l, p where l.invoice_date = p.day and l.line_type = 'product'),\nbase as (select l.* from core.invoice_lines l where l.invoice_date in (select d from b) and l.line_type = 'product'),\nby_country as (select country, round(coalesce(c, 0) - coalesce(bb, 0)) as delta, round(coalesce(c, 0)) as now, round(coalesce(bb, 0)) as usual from\n  (select country, sum(line_amount) c from cur where invoice_type = 'sale' group by 1) x full join (select country, sum(line_amount) / 8 bb from base where invoice_type = 'sale' group by 1) y using (country)\n  order by abs(coalesce(c, 0) - coalesce(bb, 0)) desc limit 5),\nby_product as (select coalesce(pr.description, stock_code) item, round(coalesce(c, 0) - coalesce(bb, 0)) as delta, round(coalesce(c, 0)) as now, round(coalesce(bb, 0)) as usual from\n  (select stock_code, sum(line_amount) c from cur where invoice_type = 'sale' group by 1) x full join (select stock_code, sum(line_amount) / 8 bb from base where invoice_type = 'sale' group by 1) y using (stock_code)\n  left join core.products pr using (stock_code) order by abs(coalesce(c, 0) - coalesce(bb, 0)) desc limit 5),\nkind as (select l.*, case when l.customer_id is null then 'guest' when cu.first_seen = l.invoice_date then 'new' else 'returning' end as ck from cur l left join core.customers cu using (customer_id)),\nkind_b as (select l.*, case when l.customer_id is null then 'guest' when cu.first_seen = l.invoice_date then 'new' else 'returning' end as ck from base l left join core.customers cu using (customer_id)),\nby_kind as (select ck, round(coalesce(c, 0)) now, round(coalesce(bb, 0)) usual, coalesce(o, 0) orders_now, round(coalesce(ob, 0), 1) orders_usual from\n  (select ck, sum(line_amount) c, count(distinct invoice) o from kind where invoice_type = 'sale' group by 1) x full join (select ck, sum(line_amount) / 8 bb, count(distinct invoice) / 8.0 ob from kind_b where invoice_type = 'sale' group by 1) y using (ck)),\ncanc as (select coalesce(pr.description, stock_code) item, customer_id, round(-sum(line_amount)) lost from cur left join core.products pr using (stock_code) where invoice_type = 'cancellation' group by 1, 2 order by 3 desc limit 5),\nbig as (select invoice, customer_id, country, round(sum(line_amount)) amount from cur where invoice_type = 'sale' group by 1, 2, 3 order by 4 desc limit 3)\nselect (select day::text from p) as day, (select json_agg(by_country) from by_country) by_country, (select json_agg(by_product) from by_product) by_product,\n  (select json_agg(by_kind) from by_kind) by_customer_type, (select json_agg(canc) from canc) top_cancellations, (select json_agg(big) from big) biggest_orders",
     "options": {}
    },
-   "id": "e154bfdb-422d-4230-bb54-a4de58841fc0",
+   "id": "478d6e96-ea6e-4de9-a329-48138b63c174",
    "name": "Break Down the Day",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -84,7 +84,7 @@
    "parameters": {
     "jsCode": "const gem = (system, user, json = true, temperature = 0.2) => ({ systemInstruction: { parts: [{ text: system }] },\n  contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: { temperature, ...(json ? { responseMimeType: 'application/json' } : {}) } });\n\nconst r = $('Read Request').first().json, D = $json;\nconst system = 'You are Basira, a root-cause analyst for a UK online gift retailer. Each list compares the day with the average of the same weekday over the previous 8 weeks. In 2 to 3 plain-English sentences, say which drivers explain the change in the named metric. Name countries, products or a single large order when they dominate. Use only these numbers; money is GBP.';\nreturn [{ json: { body: gem(system, JSON.stringify({ metric: r.metric, ...D }), false, 0.2) } }];"
    },
-   "id": "7092d0f3-30b2-422a-817a-87a08f0547b2",
+   "id": "5749994e-704b-4452-8e64-847c910e8d60",
    "name": "Explain Request",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -106,7 +106,7 @@
      "timeout": 120000
     }
    },
-   "id": "3cef317b-7924-4ba6-8ce1-5e83e6093af0",
+   "id": "68590771-3aec-4a64-a3c2-d6b8168837ba",
    "name": "Find the Cause",
    "type": "n8n-nodes-base.httpRequest",
    "typeVersion": 4.2,
@@ -128,7 +128,7 @@
    "parameters": {
     "jsCode": "const text = r => (r?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();\nconst pj = s => { try { return JSON.parse(String(s).replace(/^```(json)?|```$/g, '').trim()); } catch (e) { return null; } };\nconst lit = v => v === null || v === undefined ? 'null' : '$T$' + String(v).replace(/\\$/g, '＄') + '$T$';\nconst jlit = v => lit(JSON.stringify(v ?? null)) + '::jsonb';\n\nconst r = $('Read Request').first().json, D = $('Break Down the Day').first().json, why = text($json) || 'No clear single driver was found.';\nreturn [{ json: { metric: r.metric, day: D.day, explanation: why, drivers: D,\n  sql: `update analytics.anomaly_alerts set explanation = ${lit(why)} where day = ${lit(D.day)}::date and metric = ${lit(r.metric)}` } }];"
    },
-   "id": "7fe55e29-f03b-4dd6-95e5-eb92fa5664dc",
+   "id": "ddd3b36b-2489-4a3c-bf43-9a2ff23d2318",
    "name": "Cause",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -143,7 +143,7 @@
     "query": "={{ $json.sql }}",
     "options": {}
    },
-   "id": "bff60f9e-9851-4c46-bc9c-e70339282a90",
+   "id": "716b2ad9-0f31-47a3-a7c0-7eb57a09c4dd",
    "name": "Save Explanation",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -166,7 +166,7 @@
    "parameters": {
     "jsCode": "const c = $('Cause').first().json;\nreturn [{ json: { metric: c.metric, day: c.day, explanation: c.explanation, drivers: c.drivers } }];"
    },
-   "id": "7665acb9-ef3c-47b8-8275-34c0c7592ffb",
+   "id": "67b352c0-fece-4b0b-bb12-2bc1686670c4",
    "name": "Cause Out",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -186,7 +186,7 @@
      },
      "conditions": [
       {
-       "id": "6e698ddb-63cf-48ec-8051-5563a340a58c",
+       "id": "58f694d4-ce67-486c-b015-9d1274f92f53",
        "leftValue": "={{ $('Read Request').first().json.web }}",
        "rightValue": "",
        "operator": {
@@ -200,7 +200,7 @@
     },
     "options": {}
    },
-   "id": "369eda96-b0d2-4b7e-a1f2-9d5f1114e81e",
+   "id": "ceed8489-6c22-4ecb-9b1f-afc0b6ae27bf",
    "name": "From Website?",
    "type": "n8n-nodes-base.if",
    "typeVersion": 2.3,
@@ -224,7 +224,7 @@
      }
     }
    },
-   "id": "e9e0d965-9956-4992-9e7e-7b98badb21d3",
+   "id": "a98b9f2b-31e3-4d61-be37-3a95b6efc8f5",
    "name": "Send Cause",
    "type": "n8n-nodes-base.respondToWebhook",
    "typeVersion": 1.1,
@@ -237,7 +237,7 @@
    "parameters": {
     "jsCode": "return [$('Cause Out').first()];"
    },
-   "id": "cd15d59f-d3a8-493c-b5b8-dbfdfa24069a",
+   "id": "74f73079-9eb4-4e55-919c-bb1e16af82b4",
    "name": "Return Cause",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,

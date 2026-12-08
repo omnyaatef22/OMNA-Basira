@@ -13,7 +13,7 @@
      ]
     }
    },
-   "id": "6a2f539f-4e95-4444-a5cc-d155187c526f",
+   "id": "21b3ce13-88c6-4e8c-81a4-e821b6582f62",
    "name": "Every Morning 08:40",
    "type": "n8n-nodes-base.scheduleTrigger",
    "typeVersion": 1.3,
@@ -31,7 +31,7 @@
      "allowedOrigins": "https://omnyaatef22.github.io"
     }
    },
-   "id": "5781eaeb-a23e-472e-92a9-12d01d15a202",
+   "id": "62fb2ddb-e3ee-46e3-8d7e-23c96ee800a0",
    "name": "Risks (website)",
    "type": "n8n-nodes-base.webhook",
    "typeVersion": 2,
@@ -39,7 +39,7 @@
     0,
     200
    ],
-   "webhookId": "12393acc-cd4a-47a2-a671-0a2e80119d59"
+   "webhookId": "880e096b-9ede-498e-b9b4-c34ec7c4da26"
   },
   {
    "parameters": {
@@ -47,7 +47,7 @@
     "query": "select risk_key, severity from analytics.risks",
     "options": {}
    },
-   "id": "4bb3c2f3-d35b-4c3c-a791-be474f35eb55",
+   "id": "48988b2b-5ca0-40d0-9567-d488a8bcc861",
    "name": "Previous Risks",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -73,7 +73,7 @@
     "query": "with d as (select app.business_date() as today),\nr90 as (select l.* from core.invoice_lines l, d where l.invoice_date > d.today - 90 and l.invoice_date <= d.today and l.line_type = 'product' and l.invoice_type = 'sale'),\ntot as (select sum(line_amount) v from r90),\ncust as (select sum(v) / (select v from tot) s from (select customer_id, sum(line_amount) v from r90 where customer_id is not null group by 1 order by 2 desc limit 10) x),\nprod as (select sum(v) / (select v from tot) s from (select stock_code, sum(line_amount) v from r90 group by 1 order by 2 desc limit 10) x),\nuk as (select sum(line_amount) filter (where country = 'United Kingdom') / sum(line_amount) s from r90),\nk28 as (select sum(revenue) filter (where day > d.today - 28) cur, sum(revenue) filter (where day between d.today - 364 - 27 and d.today - 364) ly,\n  sum(cancelled_value) filter (where day > d.today - 28) / nullif(sum(revenue) filter (where day > d.today - 28), 0) canc_now,\n  sum(cancelled_value) filter (where day between d.today - 56 and d.today - 28) / nullif(sum(revenue) filter (where day between d.today - 56 and d.today - 28), 0) canc_before\n  from analytics.daily_kpis k, d where k.day <= d.today),\nfc as (select sum(yhat) f from analytics.forecasts where as_of = (select max(as_of) from analytics.forecasts) and horizon <= 14),\nfc_ly as (select sum(revenue) v from analytics.daily_kpis k, d where k.day between d.today - 364 and d.today - 364 + 13),\nchurn as (select sum(monetary) filter (where segment = 'at_risk') v, sum(monetary) t from analytics.churn_scores where scored_at = (select max(scored_at) from analytics.churn_scores)),\ninc as (select count(*) n from app.incidents where status = 'open'),\nraw as (\n  select 'customer_concentration' k, 'Top 10 customers share of revenue' t, (select s from cust) v, 0.25 med, 0.40 hi, 'share of last 90 days' u union all\n  select 'product_concentration', 'Top 10 products share of revenue', (select s from prod), 0.15, 0.25, 'share of last 90 days' union all\n  select 'home_market_dependence', 'United Kingdom share of revenue', (select s from uk), 0.85, 0.92, 'share of last 90 days' union all\n  select 'revenue_trend', 'Revenue drop vs same 4 weeks last year', (select greatest(0, 1 - cur / nullif(ly, 0)) from k28), 0.05, 0.15, 'drop vs last year' union all\n  select 'cancellation_rate', 'Cancellations rising', (select greatest(0, canc_now - coalesce(canc_before, 0)) from k28), 0.01, 0.03, 'rise in cancelled share' union all\n  select 'forecast_shortfall', 'Next 2 weeks below last year', (select greatest(0, 1 - (select f from fc) / nullif((select v from fc_ly), 0))), 0.05, 0.15, 'forecast gap' union all\n  select 'churn_value_at_risk', 'Revenue from customers at risk', (select v / nullif(t, 0) from churn), 0.10, 0.20, 'share of yearly spend' union all\n  select 'open_incidents', 'Open incidents', (select n from inc)::numeric, 3, 8, 'count'),\nscored as (select k, t, coalesce(v, 0) v, u, case when coalesce(v, 0) >= hi then 'high' when coalesce(v, 0) >= med then 'medium' else 'low' end sev,\n  round(least(100, coalesce(v, 0) / nullif(hi, 0) * 75)::numeric, 1) score from raw)\nselect k as risk_key, t as title, sev as severity, score, v as value, u as unit from scored",
     "options": {}
    },
-   "id": "aa84a4c9-9c45-4b81-bbae-b80fb29fd5a7",
+   "id": "c38fac49-5680-45bd-8811-2bdb7fdbfd6d",
    "name": "Score Risks",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -97,7 +97,7 @@
    "parameters": {
     "jsCode": "const lit = v => v === null || v === undefined ? 'null' : '$T$' + String(v).replace(/\\$/g, '＄') + '$T$';\nconst jlit = v => lit(JSON.stringify(v ?? null)) + '::jsonb';\nconst num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };\nconst gbp = v => '£' + Math.round(num(v)).toLocaleString('en-GB');\n\nconst before = Object.fromEntries($('Previous Risks').all().map(i => [i.json.risk_key, i.json.severity]));\nconst rank = { low: 0, medium: 1, high: 2, critical: 3 };\nconst fmt = r => r.unit === 'count' ? String(num(r.value)) : (num(r.value) * 100).toFixed(1) + '% ' + r.unit;\nconst now = $input.all().map(i => i.json).filter(r => r.risk_key);\nconst up = now.filter(r => rank[r.severity] > rank[before[r.risk_key] ?? 'low'] && r.severity !== 'low');\nconst sql = 'insert into analytics.risks (risk_key, title, severity, score, detail, updated_at) values ' + now.map(r => `(${lit(r.risk_key)}, ${lit(r.title)}, ${lit(r.severity)}, ${num(r.score)}, ${lit(fmt(r))}, now())`).join(', ')\n  + ' on conflict (risk_key) do update set title = excluded.title, severity = excluded.severity, score = excluded.score, detail = excluded.detail, updated_at = now()'\n  + (up.length ? `; insert into app.incidents (kind, title, severity, detail) values ` + up.map(r => `('risk', ${lit(r.title + ' is now ' + r.severity)}, ${lit(r.severity)}, ${jlit(r)})`).join(', ') : '');\nreturn [{ json: { sql, up, risks: now.map(r => ({ ...r, detail: fmt(r) })) } }];"
    },
-   "id": "82c8fc91-e8f2-423e-8c86-c10f4c176466",
+   "id": "f4950282-6624-4af6-8ea6-f0d12b229f45",
    "name": "Compare Risks",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -112,7 +112,7 @@
     "query": "={{ $json.sql }}",
     "options": {}
    },
-   "id": "c7020f51-327f-4611-9bf8-e2bb089a6ab7",
+   "id": "402cfa80-ab37-40fd-ba27-53c3fbc8af4b",
    "name": "Save Risks",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -142,7 +142,7 @@
      },
      "conditions": [
       {
-       "id": "8eab23f4-c051-49c8-8f8f-a6a0eb31fea7",
+       "id": "71c92001-9114-4a72-a5cb-378541a1b66e",
        "leftValue": "={{ $('Compare Risks').first().json.up.length > 0 }}",
        "rightValue": "",
        "operator": {
@@ -156,7 +156,7 @@
     },
     "options": {}
    },
-   "id": "cb768dea-265a-4c0c-9167-a794d787d3fd",
+   "id": "9501b730-36d2-48a0-98fe-85848c47b4fb",
    "name": "Risk Escalated?",
    "type": "n8n-nodes-base.if",
    "typeVersion": 2.3,
@@ -171,7 +171,7 @@
     "query": "select key, value from app.settings",
     "options": {}
    },
-   "id": "174a18fb-a1d1-4111-a1f0-a8f8c43f90d0",
+   "id": "32c62d96-41e0-4e5c-8c09-abb18c8b8259",
    "name": "Settings",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -195,7 +195,7 @@
    "parameters": {
     "jsCode": "const S = Object.fromEntries($('Settings').all().map(i => [i.json.key, i.json.value]));\nconst esc = s => String(s ?? '').replace(/[&<>\"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\nconst mail = (title, body) => `<div style=\"font-family:Segoe UI,Arial,sans-serif;max-width:640px;margin:auto;color:#1d2433\">\n<div style=\"background:#0f2a2e;color:#f4efe3;padding:18px 22px;border-radius:10px 10px 0 0\"><div style=\"font-size:12px;letter-spacing:2px;color:#e7b65b\">BASIRA · بصيرة</div>\n<div style=\"font-size:20px;font-weight:600;margin-top:4px\">${esc(title)}</div></div>\n<div style=\"border:1px solid #e4dfd2;border-top:0;padding:18px 22px;border-radius:0 0 10px 10px;line-height:1.55\">${body}</div>\n<div style=\"font-size:11px;color:#8a8f98;margin-top:10px;text-align:center\">Basira replays the UCI Online Retail II dataset (CC BY 4.0, Chen 2012) on a business clock. OMNA Automation Studio portfolio project.</div></div>`;\nconst table = (cols, rows) => `<table style=\"border-collapse:collapse;width:100%;font-size:13px\"><tr>${cols.map(c => `<th style=\"text-align:left;border-bottom:2px solid #0f2a2e;padding:5px\">${esc(c)}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(v => `<td style=\"border-bottom:1px solid #eee;padding:5px\">${esc(v)}</td>`).join('')}</tr>`).join('')}</table>`;\n\nconst x = $('Compare Risks').first().json;\nconst html = mail('Risk radar: something got worse', table(['Risk', 'Level', 'Reading'], x.up.map(r => [r.title, r.severity, r.detail || ''])) + '<p>Full radar:</p>' + table(['Risk', 'Level', 'Score'], x.risks.map(r => [r.title, r.severity, r.score])));\nreturn [{ json: { email: S.owner_email, chat: S.telegram_chat_id, subject: `Basira · ${x.up.length} risk(s) escalated`, html, tg: '<b>Basira risk radar</b>\\n' + x.up.map(r => `• ${r.title}: ${r.severity}`).join('\\n') } }];"
    },
-   "id": "86985107-0422-4ba7-a343-c5a2049d5619",
+   "id": "9d307bb1-0fd1-4b7b-8490-7ac49a323903",
    "name": "Risk Message",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -214,7 +214,7 @@
      "appendAttribution": false
     }
    },
-   "id": "5427b8d1-38f3-48d0-ae44-154a809a5719",
+   "id": "210547fb-c352-407e-840b-cdce1242e661",
    "name": "Risk Email",
    "type": "n8n-nodes-base.gmail",
    "typeVersion": 2.1,
@@ -241,7 +241,7 @@
      },
      "conditions": [
       {
-       "id": "92d260e3-45b5-440f-8017-400e929073a8",
+       "id": "b2b9cc32-5287-44e3-864a-2faac287956c",
        "leftValue": "={{ !!$('Risk Message').first().json.chat && !!$('Risk Message').first().json.tg }}",
        "rightValue": "",
        "operator": {
@@ -255,7 +255,7 @@
     },
     "options": {}
    },
-   "id": "60f92a46-94e1-4c60-89a8-f24e480eca81",
+   "id": "9455dff7-5277-46f1-b0ad-aff89d9aa0c0",
    "name": "Risk Telegram Set?",
    "type": "n8n-nodes-base.if",
    "typeVersion": 2.3,
@@ -273,7 +273,7 @@
      "parse_mode": "HTML"
     }
    },
-   "id": "0abd6274-421b-44d6-b0a8-ead8f87939ad",
+   "id": "210f4caf-7dab-4d96-aeee-26766917d2ef",
    "name": "Risk Telegram",
    "type": "n8n-nodes-base.telegram",
    "typeVersion": 1.2,
@@ -294,7 +294,7 @@
     "query": "select risk_key, title, severity, score, detail, updated_at from analytics.risks order by score desc",
     "options": {}
    },
-   "id": "616d8a71-fd6e-4bd7-bac6-aaf5ec9027c2",
+   "id": "19984bd3-1ee5-48b7-972d-a11bc97e2de5",
    "name": "Current Risks",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -317,7 +317,7 @@
    "parameters": {
     "jsCode": "return [{ json: { risks: $input.all().map(i => i.json) } }];"
    },
-   "id": "207f05fd-6949-4a8a-8f47-9395b12bbf75",
+   "id": "fbdd6e87-6fe5-43c4-aad3-57347a07bc10",
    "name": "Risks Out",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -341,7 +341,7 @@
      }
     }
    },
-   "id": "1ad30670-80b1-4b20-9aec-96d17919b123",
+   "id": "4e94b95f-7925-4147-868b-3dd717861145",
    "name": "Send Risks",
    "type": "n8n-nodes-base.respondToWebhook",
    "typeVersion": 1.1,

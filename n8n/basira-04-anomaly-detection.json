@@ -13,7 +13,7 @@
      ]
     }
    },
-   "id": "44f942e7-04e9-45a0-8296-adc4abdd25e4",
+   "id": "bbf92af5-12f5-41f7-8f00-057f9135213a",
    "name": "Every Morning 07:50",
    "type": "n8n-nodes-base.scheduleTrigger",
    "typeVersion": 1.3,
@@ -28,7 +28,7 @@
     "query": "with d as (select max(day) as day from analytics.daily_kpis where day < app.business_date() and orders > 0),\nbase as (select k.* from analytics.daily_kpis k, d where k.day in (d.day - 7, d.day - 14, d.day - 21, d.day - 28, d.day - 35, d.day - 42, d.day - 49, d.day - 56) and k.orders > 0),\ncur as (select k.* from analytics.daily_kpis k, d where k.day = d.day),\nm as (select * from (values ('revenue'), ('orders'), ('avg_order_value'), ('new_customers'), ('cancelled_value'), ('discount_value')) v(metric))\nselect (select day from d)::text as day, m.metric,\n  case m.metric when 'revenue' then c.revenue when 'orders' then c.orders when 'avg_order_value' then c.avg_order_value when 'new_customers' then c.new_customers when 'cancelled_value' then c.cancelled_value else c.discount_value end as value,\n  (select avg(case m.metric when 'revenue' then revenue when 'orders' then orders when 'avg_order_value' then avg_order_value when 'new_customers' then new_customers when 'cancelled_value' then cancelled_value else discount_value end) from base) as expected,\n  (select stddev_samp(case m.metric when 'revenue' then revenue when 'orders' then orders when 'avg_order_value' then avg_order_value when 'new_customers' then new_customers when 'cancelled_value' then cancelled_value else discount_value end) from base) as sd,\n  app.setting('anomaly_z', '2.5')::numeric as limit_z\nfrom m cross join cur c",
     "options": {}
    },
-   "id": "4d1bd412-243a-41e1-a654-dfb880759690",
+   "id": "5891ce55-d6bf-473a-9df9-f6fafef2c7d3",
    "name": "Score Yesterday",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -51,7 +51,7 @@
    "parameters": {
     "jsCode": "const num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };\nconst gbp = v => '£' + Math.round(num(v)).toLocaleString('en-GB');\nconst lit = v => v === null || v === undefined ? 'null' : '$T$' + String(v).replace(/\\$/g, '＄') + '$T$';\nconst jlit = v => lit(JSON.stringify(v ?? null)) + '::jsonb';\n\n// Same weekday over the previous 8 weeks is the baseline, so Monday is compared with Mondays.\nconst rows = $input.all().map(i => i.json).filter(r => r.metric);\nconst out = rows.map(r => { const sd = Math.max(num(r.sd), num(r.expected) * 0.05, 1); const z = (num(r.value) - num(r.expected)) / sd;\n  return { ...r, z: Math.round(z * 100) / 100, direction: z >= 0 ? 'up' : 'down', flagged: Math.abs(z) >= num(r.limit_z, 2.5) }; });\nconst sql = 'insert into analytics.anomaly_alerts (day, metric, value, expected, z, direction) values ' + out.filter(r => r.flagged).map(r =>\n  `(${lit(r.day)}::date, ${lit(r.metric)}, ${num(r.value)}, ${Math.round(num(r.expected) * 100) / 100}, ${r.z}, ${lit(r.direction)})`).join(', ')\n  + ' on conflict (day, metric) do update set value = excluded.value, expected = excluded.expected, z = excluded.z, direction = excluded.direction returning alert_id, day::text, metric, value, expected, z, direction';\nreturn out.some(r => r.flagged) ? [{ json: { sql, flagged: out.filter(r => r.flagged), all: out } }] : [];"
    },
-   "id": "53bc8260-2684-4251-b6f7-4b0c3bf20603",
+   "id": "10ffd649-942e-4fed-b9d1-d4689a8ed326",
    "name": "Flag Anomalies",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -66,7 +66,7 @@
     "query": "={{ $json.sql }}",
     "options": {}
    },
-   "id": "64a56205-d0e0-44c9-84f4-9a41857819bf",
+   "id": "96412e94-76a5-42a4-a8fa-3d11f9f8e946",
    "name": "Save Alerts",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -129,7 +129,7 @@
      "waitForSubWorkflow": true
     }
    },
-   "id": "984c3b50-fdb2-47c3-bd70-98b7a1972aa3",
+   "id": "b78b1ec1-f941-4327-8eb1-1a71ce8ac525",
    "name": "Find Root Cause",
    "type": "n8n-nodes-base.executeWorkflow",
    "typeVersion": 1.3,
@@ -143,7 +143,7 @@
    "parameters": {
     "jsCode": "const lit = v => v === null || v === undefined ? 'null' : '$T$' + String(v).replace(/\\$/g, '＄') + '$T$';\nconst jlit = v => lit(JSON.stringify(v ?? null)) + '::jsonb';\n\nconst alerts = $('Save Alerts').all().map(i => i.json), why = $input.all().map(i => i.json);\nconst vals = alerts.map((a, i) => `('anomaly', ${lit(`${a.metric.replace(/_/g, ' ')} ${a.direction} on ${a.day}`)}, ${lit(Math.abs(a.z) >= 4 ? 'high' : 'medium')}, ${jlit({ ...a, explanation: why[i]?.explanation || '' })})`);\nreturn [{ json: { sql: 'insert into app.incidents (kind, title, severity, detail) values ' + vals.join(', ') + ' returning incident_id, title, severity' } }];"
    },
-   "id": "5a94cd59-4667-47a1-9628-486c08d7131d",
+   "id": "cec0f7e2-ab6a-4c0d-b8bb-64f1d566b534",
    "name": "Open Incidents",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -158,7 +158,7 @@
     "query": "={{ $json.sql }}",
     "options": {}
    },
-   "id": "ae97830e-10b6-42dd-9960-34bcc8a25116",
+   "id": "315cb424-8e94-4360-9161-2c18e52008cf",
    "name": "Save Incidents",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -183,7 +183,7 @@
     "query": "select key, value from app.settings",
     "options": {}
    },
-   "id": "796798cf-d01a-49d6-95b5-185a317c85d9",
+   "id": "e2f0f9a0-21ad-4f25-adac-e021793d08e3",
    "name": "Settings",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -207,7 +207,7 @@
    "parameters": {
     "jsCode": "const S = Object.fromEntries($('Settings').all().map(i => [i.json.key, i.json.value]));\nconst num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };\nconst gbp = v => '£' + Math.round(num(v)).toLocaleString('en-GB');\nconst esc = s => String(s ?? '').replace(/[&<>\"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\nconst mail = (title, body) => `<div style=\"font-family:Segoe UI,Arial,sans-serif;max-width:640px;margin:auto;color:#1d2433\">\n<div style=\"background:#0f2a2e;color:#f4efe3;padding:18px 22px;border-radius:10px 10px 0 0\"><div style=\"font-size:12px;letter-spacing:2px;color:#e7b65b\">BASIRA · بصيرة</div>\n<div style=\"font-size:20px;font-weight:600;margin-top:4px\">${esc(title)}</div></div>\n<div style=\"border:1px solid #e4dfd2;border-top:0;padding:18px 22px;border-radius:0 0 10px 10px;line-height:1.55\">${body}</div>\n<div style=\"font-size:11px;color:#8a8f98;margin-top:10px;text-align:center\">Basira replays the UCI Online Retail II dataset (CC BY 4.0, Chen 2012) on a business clock. OMNA Automation Studio portfolio project.</div></div>`;\nconst table = (cols, rows) => `<table style=\"border-collapse:collapse;width:100%;font-size:13px\"><tr>${cols.map(c => `<th style=\"text-align:left;border-bottom:2px solid #0f2a2e;padding:5px\">${esc(c)}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(v => `<td style=\"border-bottom:1px solid #eee;padding:5px\">${esc(v)}</td>`).join('')}</tr>`).join('')}</table>`;\n\nconst alerts = $('Save Alerts').all().map(i => i.json), why = $('Find Root Cause').all().map(i => i.json);\nconst fmt = (m, v) => /value|revenue/.test(m) ? gbp(v) : Math.round(num(v) * 10) / 10;\nconst html = mail(`${alerts.length} unusual number${alerts.length > 1 ? 's' : ''} on ${alerts[0].day}`, alerts.map((a, i) =>\n  `<p><b>${esc(a.metric.replace(/_/g, ' '))}</b> was ${fmt(a.metric, a.value)} against a usual ${fmt(a.metric, a.expected)} (z = ${a.z}).<br>${esc(why[i]?.explanation || '')}</p>`).join(''));\nconst tg = `<b>Basira · anomaly on ${alerts[0].day}</b>\\n` + alerts.map((a, i) => `• ${a.metric.replace(/_/g, ' ')} ${a.direction === 'up' ? '▲' : '▼'} ${fmt(a.metric, a.value)} (usual ${fmt(a.metric, a.expected)})\\n${esc((why[i]?.explanation || '').slice(0, 300))}`).join('\\n');\nreturn [{ json: { email: S.owner_email, chat: S.telegram_chat_id, subject: `Basira · ${alerts.length} anomaly alert${alerts.length > 1 ? 's' : ''} for ${alerts[0].day}`, html, tg: tg.slice(0, 3900) } }];"
    },
-   "id": "3f1bcd12-66e0-4187-a63e-0470c4ac3825",
+   "id": "53579079-ae09-46f3-b774-6e0bec686c04",
    "name": "Alert Message",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -226,7 +226,7 @@
      "appendAttribution": false
     }
    },
-   "id": "a79912a2-5871-460e-91d7-5a4b7ca73f41",
+   "id": "98a5b893-e894-41ed-a6d8-fe269e0a94e7",
    "name": "Anomaly Email",
    "type": "n8n-nodes-base.gmail",
    "typeVersion": 2.1,
@@ -253,7 +253,7 @@
      },
      "conditions": [
       {
-       "id": "d0b5985a-2016-423a-bc5d-82c0e4b8f7f2",
+       "id": "e2271c44-cb66-41fa-8814-97bf1098de1a",
        "leftValue": "={{ !!$('Alert Message').first().json.chat && !!$('Alert Message').first().json.tg }}",
        "rightValue": "",
        "operator": {
@@ -267,7 +267,7 @@
     },
     "options": {}
    },
-   "id": "e1ca10fc-d419-4353-94af-f9d47e3487d4",
+   "id": "81b1aa74-0106-4f70-8d50-1ecc91a72133",
    "name": "Anomaly Telegram Set?",
    "type": "n8n-nodes-base.if",
    "typeVersion": 2.3,
@@ -285,7 +285,7 @@
      "parse_mode": "HTML"
     }
    },
-   "id": "a94ec691-ec26-441c-893d-5a8905baded9",
+   "id": "10216e7d-5bdb-420d-8d25-e06c7546c735",
    "name": "Anomaly Telegram",
    "type": "n8n-nodes-base.telegram",
    "typeVersion": 1.2,

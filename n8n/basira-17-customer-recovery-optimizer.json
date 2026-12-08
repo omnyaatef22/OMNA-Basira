@@ -16,7 +16,7 @@
      ]
     }
    },
-   "id": "9b65ff2c-4213-4ebc-a4a6-0da69ca03c88",
+   "id": "23d9e3bf-6dfe-4f92-8cae-1d591590393b",
    "name": "Every Monday 09:30",
    "type": "n8n-nodes-base.scheduleTrigger",
    "typeVersion": 1.3,
@@ -31,7 +31,7 @@
     "query": "select c.customer_id, c.monetary, c.score, c.frequency, c.recency_days, c.reason, cu.country, app.setting('recovery_budget', '2000')::numeric as budget,\n  round(c.monetary / greatest(c.frequency, 1), 2) as avg_order\nfrom analytics.churn_scores c join core.customers cu using (customer_id)\nwhere c.scored_at = (select max(scored_at) from analytics.churn_scores) and c.segment = 'at_risk' and c.monetary >= 200\n  and not exists (select 1 from app.decisions d where d.kind = 'recovery_campaign' and d.status in ('pending', 'approved', 'executed') and d.created_at > now() - interval '28 days'\n                  and d.payload->'customers' @> jsonb_build_array(jsonb_build_object('customer_id', c.customer_id)))\norder by c.monetary desc limit 400",
     "options": {}
    },
-   "id": "53c3083f-7ffe-45ee-9b9e-e9934a0e6c02",
+   "id": "6823f6ce-2051-42f1-8044-9fc3c4909bba",
    "name": "At-Risk Customers",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -54,7 +54,7 @@
    "parameters": {
     "jsCode": "const num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };\nconst gbp = v => '£' + Math.round(num(v)).toLocaleString('en-GB');\nconst lit = v => v === null || v === undefined ? 'null' : '$T$' + String(v).replace(/\\$/g, '＄') + '$T$';\nconst jlit = v => lit(JSON.stringify(v ?? null)) + '::jsonb';\n\n// For each customer pick the action with the best expected return, then fill the budget by return per pound.\n// Win-back rates are planning assumptions; the closed loop (workflow 18) measures what really happened.\nconst C = $input.all().map(i => i.json).filter(c => c.customer_id); if (!C.length) return [];\nconst budget = num(C[0].budget, 2000);\nconst ACTIONS = [{ action: 'personal call', cost: () => 12, lift: 0.22 }, { action: '10% voucher', cost: c => num(c.avg_order) * 0.10 * 0.6, lift: 0.15 }, { action: 'email reminder', cost: () => 0.5, lift: 0.05 }];\nconst plans = C.map(c => { const quarter = num(c.monetary) / 4;\n  const opts = ACTIONS.map(a => { const cost = Math.max(0.5, a.cost(c)); const expected = quarter * a.lift * num(c.score); return { ...a, cost, expected, roi: (expected - cost) / cost }; }).filter(o => o.expected > o.cost);\n  opts.sort((a, b) => (b.expected - b.cost) - (a.expected - a.cost)); return opts[0] ? { customer_id: c.customer_id, country: c.country, spend_12m: Math.round(num(c.monetary)), risk: num(c.score),\n    action: opts[0].action, cost: Math.round(opts[0].cost * 100) / 100, expected: Math.round(opts[0].expected), roi: opts[0].roi } : null; }).filter(Boolean);\nplans.sort((a, b) => b.roi - a.roi);\nconst chosen = []; let spent = 0;\nfor (const p of plans) { if (spent + p.cost > budget) continue; chosen.push(p); spent += p.cost; }\nif (!chosen.length) return [];\nconst expected = chosen.reduce((a, p) => a + p.expected, 0);\nconst payload = { budget, spent: Math.round(spent), expected_value: Math.round(expected), customers: chosen.map(({ roi, ...p }) => p) };\nconst title = `Win-back campaign: ${chosen.length} customers, ${gbp(spent)} for about ${gbp(expected)}`;\nreturn [{ json: { payload, title, sql: `insert into app.decisions (kind, title, payload, token, expires_at) values ('recovery_campaign', ${lit(title)}, ${jlit(payload)}, md5(random()::text || clock_timestamp()::text), now() + interval '72 hours') returning decision_id, token` } }];"
    },
-   "id": "d2d5990f-e240-4829-b234-48b202fdea9e",
+   "id": "278229b4-07ba-4e76-a9ac-064caccc3512",
    "name": "Choose Actions",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -69,7 +69,7 @@
     "query": "={{ $json.sql }}",
     "options": {}
    },
-   "id": "5d856a08-943d-4ea6-999e-eec636186070",
+   "id": "d44c422b-20ac-4acd-9165-ddbdf4fc7205",
    "name": "Save Campaign",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -94,7 +94,7 @@
     "query": "select key, value from app.settings",
     "options": {}
    },
-   "id": "7bf2a02d-7d68-4066-b199-ffa4d31ac9be",
+   "id": "3719a170-fc42-4cf2-8158-99df5d6aa7f6",
    "name": "Settings",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -118,7 +118,7 @@
    "parameters": {
     "jsCode": "const S = Object.fromEntries($('Settings').all().map(i => [i.json.key, i.json.value]));\nconst num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };\nconst gbp = v => '£' + Math.round(num(v)).toLocaleString('en-GB');\nconst esc = s => String(s ?? '').replace(/[&<>\"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\nconst mail = (title, body) => `<div style=\"font-family:Segoe UI,Arial,sans-serif;max-width:640px;margin:auto;color:#1d2433\">\n<div style=\"background:#0f2a2e;color:#f4efe3;padding:18px 22px;border-radius:10px 10px 0 0\"><div style=\"font-size:12px;letter-spacing:2px;color:#e7b65b\">BASIRA · بصيرة</div>\n<div style=\"font-size:20px;font-weight:600;margin-top:4px\">${esc(title)}</div></div>\n<div style=\"border:1px solid #e4dfd2;border-top:0;padding:18px 22px;border-radius:0 0 10px 10px;line-height:1.55\">${body}</div>\n<div style=\"font-size:11px;color:#8a8f98;margin-top:10px;text-align:center\">Basira replays the UCI Online Retail II dataset (CC BY 4.0, Chen 2012) on a business clock. OMNA Automation Studio portfolio project.</div></div>`;\nconst table = (cols, rows) => `<table style=\"border-collapse:collapse;width:100%;font-size:13px\"><tr>${cols.map(c => `<th style=\"text-align:left;border-bottom:2px solid #0f2a2e;padding:5px\">${esc(c)}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(v => `<td style=\"border-bottom:1px solid #eee;padding:5px\">${esc(v)}</td>`).join('')}</tr>`).join('')}</table>`;\n\nconst x = $('Choose Actions').first().json, d = $('Save Campaign').first().json, link = `${S.webhook_base}/basira-decision?token=${d.token}`, P = x.payload;\nconst counts = P.customers.reduce((a, c) => (a[c.action] = (a[c.action] || 0) + 1, a), {});\nconst html = mail('Win-back campaign waiting for approval', `<p>${esc(x.title)}.</p><p>${Object.entries(counts).map(([k, v]) => `${v} × ${esc(k)}`).join(' · ')}</p>`\n  + table(['Customer', 'Country', 'Spent (12 mo)', 'Risk', 'Action', 'Cost', 'Expected'], P.customers.slice(0, 25).map(c => [c.customer_id, c.country, gbp(c.spend_12m), Math.round(c.risk * 100) + '%', c.action, '£' + c.cost, gbp(c.expected)]))\n  + `<p><a href=\"${link}\" style=\"background:#0f2a2e;color:#f4efe3;padding:10px 16px;border-radius:6px;text-decoration:none\">Review and decide</a></p>`);\nreturn [{ json: { email: S.owner_email, chat: S.telegram_chat_id, subject: 'Basira · approve a win-back campaign?', html, tg: `<b>Basira recovery</b>\\n${esc(x.title)}\\nDecide: ${link}` } }];"
    },
-   "id": "30e8bf41-8400-4b5b-8c59-373c9badc589",
+   "id": "6f66eeb7-5e79-4bf2-8235-2c7c5acfa8cc",
    "name": "Campaign Message",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -137,7 +137,7 @@
      "appendAttribution": false
     }
    },
-   "id": "dee325f1-d71d-402d-89a4-f64de121e9aa",
+   "id": "cb946b8b-5c3b-407d-8e79-55d5bca5e674",
    "name": "Campaign Email",
    "type": "n8n-nodes-base.gmail",
    "typeVersion": 2.1,
@@ -164,7 +164,7 @@
      },
      "conditions": [
       {
-       "id": "fbce6181-ceb5-47ef-8c33-ae364bfaf86b",
+       "id": "b4730f64-2aa9-4450-8225-5a00a0c37785",
        "leftValue": "={{ !!$('Campaign Message').first().json.chat && !!$('Campaign Message').first().json.tg }}",
        "rightValue": "",
        "operator": {
@@ -178,7 +178,7 @@
     },
     "options": {}
    },
-   "id": "13205a97-3366-4592-986e-53b5c135e442",
+   "id": "5bc37390-c209-49d6-8b79-c5adc2606a31",
    "name": "Campaign Telegram Set?",
    "type": "n8n-nodes-base.if",
    "typeVersion": 2.3,
@@ -196,7 +196,7 @@
      "parse_mode": "HTML"
     }
    },
-   "id": "eac4fcb3-92e5-4546-8a7d-e6a68d6f1cf6",
+   "id": "0b3d28a9-3854-4794-8bf7-b3c24afa9207",
    "name": "Campaign Telegram",
    "type": "n8n-nodes-base.telegram",
    "typeVersion": 1.2,

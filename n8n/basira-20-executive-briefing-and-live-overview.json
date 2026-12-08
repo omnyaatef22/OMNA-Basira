@@ -16,7 +16,7 @@
      ]
     }
    },
-   "id": "dffa6619-5bbf-42e2-8ccb-235ca9a7174d",
+   "id": "e0d9a11b-7f9e-485a-b871-20f72d29b1a4",
    "name": "Every Monday 09:45",
    "type": "n8n-nodes-base.scheduleTrigger",
    "typeVersion": 1.3,
@@ -31,7 +31,7 @@
     "query": "with d as (select max(day) as day from analytics.daily_kpis where day < app.business_date() and orders > 0)\nselect (select day::text from d) as week_ending,\n  (select json_build_object('revenue', round(sum(revenue)), 'orders', sum(orders), 'new_customers', sum(new_customers), 'cancelled', round(sum(cancelled_value))) from analytics.daily_kpis k, d where k.day > d.day - 7 and k.day <= d.day) as this_week,\n  (select json_build_object('revenue', round(sum(revenue)), 'orders', sum(orders), 'new_customers', sum(new_customers), 'cancelled', round(sum(cancelled_value))) from analytics.daily_kpis k, d where k.day > d.day - 14 and k.day <= d.day - 7) as last_week,\n  (select json_build_object('revenue', round(sum(revenue)), 'orders', sum(orders)) from analytics.daily_kpis k, d where k.day > d.day - 371 and k.day <= d.day - 364) as same_week_last_year,\n  (select json_build_object('next_14_days', round(sum(yhat)), 'low', round(sum(lo)), 'high', round(sum(hi))) from analytics.forecasts where as_of = (select max(as_of) from analytics.forecasts)) as forecast,\n  (select json_agg(r) from (select title, severity, detail from analytics.risks where severity <> 'low' order by score desc limit 5) r) as risks,\n  (select json_agg(a) from (select day, metric, direction, explanation from analytics.anomaly_alerts order by day desc limit 3) a) as anomalies,\n  (select json_object_agg(segment, n) from (select segment, count(*) n from analytics.churn_scores where scored_at = (select max(scored_at) from analytics.churn_scores) group by 1) s) as customers,\n  (select json_agg(x) from (select title, status, result->'outcome' as outcome from app.decisions where created_at > now() - interval '30 days' order by created_at desc limit 5) x) as decisions",
     "options": {}
    },
-   "id": "a9768607-33f8-4996-8e37-bdc1bbe12313",
+   "id": "2baf4a92-95b2-4912-853f-a034157537ea",
    "name": "Week in Numbers",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -54,7 +54,7 @@
    "parameters": {
     "jsCode": "const gem = (system, user, json = true, temperature = 0.2) => ({ systemInstruction: { parts: [{ text: system }] },\n  contents: [{ role: 'user', parts: [{ text: user }] }], generationConfig: { temperature, ...(json ? { responseMimeType: 'application/json' } : {}) } });\n\nconst system = `You are Basira, writing the Monday briefing for the owner of a UK online gift and homeware wholesaler.\nWrite it twice: in English and in Arabic (Modern Standard Arabic). Each version: a one-line headline, then 4 short bullet points (sales, customers, risks, what to decide this week). Use only the numbers given; money is GBP.\nJSON only: {\"headline_en\": \"...\", \"bullets_en\": [\"...\"], \"headline_ar\": \"...\", \"bullets_ar\": [\"...\"]}`;\nreturn [{ json: { body: gem(system, JSON.stringify($json), true, 0.4) } }];"
    },
-   "id": "ce20babb-381a-4894-953f-35d4082aa2ab",
+   "id": "07b1751f-bb31-4a61-addb-8bc9cf4b2570",
    "name": "Briefing Request",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -76,7 +76,7 @@
      "timeout": 120000
     }
    },
-   "id": "26200069-f54f-422a-9cc0-c1b92414bcf5",
+   "id": "00732ff0-9ded-44a8-9eac-82164bb63e62",
    "name": "Write Briefing",
    "type": "n8n-nodes-base.httpRequest",
    "typeVersion": 4.2,
@@ -98,7 +98,7 @@
    "parameters": {
     "jsCode": "const text = r => (r?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim();\nconst pj = s => { try { return JSON.parse(String(s).replace(/^```(json)?|```$/g, '').trim()); } catch (e) { return null; } };\nconst lit = v => v === null || v === undefined ? 'null' : '$T$' + String(v).replace(/\\$/g, '＄') + '$T$';\nconst jlit = v => lit(JSON.stringify(v ?? null)) + '::jsonb';\n\nconst B = pj(text($json)) || {}, N = $('Week in Numbers').first().json;\nconst briefing = { week_ending: N.week_ending, headline_en: B.headline_en || 'Weekly briefing', bullets_en: B.bullets_en || [], headline_ar: B.headline_ar || 'الملخص الأسبوعي', bullets_ar: B.bullets_ar || [], numbers: N };\nreturn [{ json: { briefing, sql: `insert into app.audit_log (actor, action, detail) values ('wf20', 'briefing', ${jlit(briefing)})` } }];"
    },
-   "id": "085abd0d-2ed5-4a49-bb07-3bee10407ecf",
+   "id": "0a610bfe-22fd-4c33-a800-9fc7fbfee1ac",
    "name": "Briefing",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -113,7 +113,7 @@
     "query": "={{ $json.sql }}",
     "options": {}
    },
-   "id": "b535edfa-5045-4266-b373-38053fb33bdd",
+   "id": "6d0d3a2f-6a82-4a3e-8cd8-67b67c844706",
    "name": "Save Briefing",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -138,7 +138,7 @@
     "query": "select key, value from app.settings",
     "options": {}
    },
-   "id": "b523e3b6-9c41-4d1a-9a8d-efe0de8d8460",
+   "id": "dfa9cfcb-702f-45fd-a662-6f015201829d",
    "name": "Settings",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -162,7 +162,7 @@
    "parameters": {
     "jsCode": "const S = Object.fromEntries($('Settings').all().map(i => [i.json.key, i.json.value]));\nconst esc = s => String(s ?? '').replace(/[&<>\"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\nconst mail = (title, body) => `<div style=\"font-family:Segoe UI,Arial,sans-serif;max-width:640px;margin:auto;color:#1d2433\">\n<div style=\"background:#0f2a2e;color:#f4efe3;padding:18px 22px;border-radius:10px 10px 0 0\"><div style=\"font-size:12px;letter-spacing:2px;color:#e7b65b\">BASIRA · بصيرة</div>\n<div style=\"font-size:20px;font-weight:600;margin-top:4px\">${esc(title)}</div></div>\n<div style=\"border:1px solid #e4dfd2;border-top:0;padding:18px 22px;border-radius:0 0 10px 10px;line-height:1.55\">${body}</div>\n<div style=\"font-size:11px;color:#8a8f98;margin-top:10px;text-align:center\">Basira replays the UCI Online Retail II dataset (CC BY 4.0, Chen 2012) on a business clock. OMNA Automation Studio portfolio project.</div></div>`;\nconst table = (cols, rows) => `<table style=\"border-collapse:collapse;width:100%;font-size:13px\"><tr>${cols.map(c => `<th style=\"text-align:left;border-bottom:2px solid #0f2a2e;padding:5px\">${esc(c)}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(v => `<td style=\"border-bottom:1px solid #eee;padding:5px\">${esc(v)}</td>`).join('')}</tr>`).join('')}</table>`;\n\nconst b = $('Briefing').first().json.briefing;\nconst html = mail(b.headline_en, '<ul>' + b.bullets_en.map(x => `<li>${esc(x)}</li>`).join('') + '</ul>'\n  + `<div dir=\"rtl\" style=\"border-top:1px solid #e4dfd2;margin-top:14px;padding-top:10px\"><b>${esc(b.headline_ar)}</b><ul>` + b.bullets_ar.map(x => `<li>${esc(x)}</li>`).join('') + '</ul></div>'\n  + `<p><a href=\"${S.site_url}\">Open the Basira dashboard</a></p>`);\nreturn [{ json: { email: S.owner_email, chat: S.telegram_chat_id, subject: `Basira weekly briefing · ${b.week_ending}`, html, tg: `<b>${esc(b.headline_en)}</b>\\n` + b.bullets_en.map(x => '• ' + esc(x)).join('\\n') } }];"
    },
-   "id": "4d51c1a8-dc01-4390-8c06-9edcb04ce839",
+   "id": "25e4330f-a6d8-4d11-8332-d5b1f65e4d4b",
    "name": "Briefing Message",
    "type": "n8n-nodes-base.code",
    "typeVersion": 2,
@@ -181,7 +181,7 @@
      "appendAttribution": false
     }
    },
-   "id": "99514756-8933-411b-ab9c-29676e6b7d63",
+   "id": "c8d54786-ad3f-4b43-98ba-37af20a56f17",
    "name": "Briefing Email",
    "type": "n8n-nodes-base.gmail",
    "typeVersion": 2.1,
@@ -208,7 +208,7 @@
      },
      "conditions": [
       {
-       "id": "c34fecf0-bc34-47d2-be9c-799f9e19a012",
+       "id": "b23206de-2e79-4329-bdbd-722f60dececb",
        "leftValue": "={{ !!$('Briefing Message').first().json.chat && !!$('Briefing Message').first().json.tg }}",
        "rightValue": "",
        "operator": {
@@ -222,7 +222,7 @@
     },
     "options": {}
    },
-   "id": "02f800c8-6252-4ed1-81da-229ebffdfcad",
+   "id": "667573fc-6f1d-4226-94d1-ee73f8ed2794",
    "name": "Briefing Telegram Set?",
    "type": "n8n-nodes-base.if",
    "typeVersion": 2.3,
@@ -240,7 +240,7 @@
      "parse_mode": "HTML"
     }
    },
-   "id": "cd4dec0f-4b79-44d1-ac7d-de6d17131ea6",
+   "id": "1f656ae2-e940-471e-95fe-c4e42216c32e",
    "name": "Briefing Telegram",
    "type": "n8n-nodes-base.telegram",
    "typeVersion": 1.2,
@@ -264,7 +264,7 @@
      "allowedOrigins": "https://omnyaatef22.github.io"
     }
    },
-   "id": "9230dbe5-bb78-4e45-a6ae-c2314673b48c",
+   "id": "d811b292-f5f4-4e82-a2e7-1eb99c64ad65",
    "name": "Overview (website)",
    "type": "n8n-nodes-base.webhook",
    "typeVersion": 2,
@@ -272,7 +272,7 @@
     0,
     400
    ],
-   "webhookId": "83a980b6-36c1-49bf-af02-6ddac3a2848c"
+   "webhookId": "9e559c66-0f66-4d47-986c-1c9e4d3eaba2"
   },
   {
    "parameters": {
@@ -280,7 +280,7 @@
     "query": "with d as (select app.business_date() as today)\nselect (select today::text from d) as today,\n  (select json_agg(k order by day) from (select day::text, revenue, orders, avg_order_value from analytics.daily_kpis, d where day > d.today - 43 and day < d.today) k) as last_6_weeks,\n  (select json_build_object('revenue', round(sum(revenue)), 'orders', sum(orders), 'new_customers', sum(new_customers), 'cancelled', round(sum(cancelled_value))) from analytics.daily_kpis, d where day > d.today - 29 and day < d.today) as last_28,\n  (select json_build_object('revenue', round(sum(revenue)), 'orders', sum(orders), 'new_customers', sum(new_customers), 'cancelled', round(sum(cancelled_value))) from analytics.daily_kpis, d where day > d.today - 29 - 364 and day < d.today - 364) as last_28_last_year,\n  (select json_agg(f order by target_date) from (select target_date::text, yhat, lo, hi from analytics.forecasts where as_of = (select max(as_of) from analytics.forecasts)) f) as forecast,\n  (select json_agg(r order by score desc) from (select risk_key, title, severity, score, detail from analytics.risks) r) as risks,\n  (select json_agg(a) from (select day::text, metric, value, expected, z, direction, explanation from analytics.anomaly_alerts order by day desc, abs(z) desc limit 6) a) as anomalies,\n  (select json_object_agg(segment, n) from (select segment, count(*) n from analytics.churn_scores where scored_at = (select max(scored_at) from analytics.churn_scores) group by 1) s) as customer_segments,\n  (select json_agg(x) from (select decision_id, kind, title, status, created_at::date::text as created, result->'outcome' as outcome from app.decisions order by created_at desc limit 6) x) as decisions,\n  (select json_build_object('passed', passed, 'total', total, 'at', at) from app.test_runs order by at desc limit 1) as last_test,\n  (select json_build_object('asked', count(*), 'answered', count(*) filter (where ok), 'blocked', count(*) filter (where blocked_reason like 'blocked%')) from app.questions where channel <> 'test') as questions,\n  (select detail from app.audit_log where action = 'briefing' order by at desc limit 1) as briefing,\n  (select json_agg(m) from (select distinct on (model, metric) model, metric, value, at from analytics.model_runs order by model, metric, at desc) m) as models,\n  (select count(*) from app.incidents where status = 'open') as open_incidents",
     "options": {}
    },
-   "id": "df5bd801-b35e-41fe-b3ad-f5fa6b41d21c",
+   "id": "0071f797-65b0-4686-80cd-d46c827eb51f",
    "name": "Overview Numbers",
    "type": "n8n-nodes-base.postgres",
    "typeVersion": 2.6,
@@ -314,7 +314,7 @@
      }
     }
    },
-   "id": "0f2aff47-9a21-4094-952c-2f704b63d829",
+   "id": "4f409ade-bd7c-493b-b76e-22b64e4ce028",
    "name": "Send Overview",
    "type": "n8n-nodes-base.respondToWebhook",
    "typeVersion": 1.1,
